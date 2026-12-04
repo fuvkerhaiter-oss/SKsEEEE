@@ -26,7 +26,14 @@
 		// "true" once Stripe Tax is set up in your Stripe dashboard (VAT / sales tax).
 		"STRIPE_AUTOMATIC_TAX": "false",
 		// Downloads allowed per purchase per 24 h (stops a link being shared publicly).
-		"MAX_DOWNLOADS_PER_DAY": "20"
+		"MAX_DOWNLOADS_PER_DAY": "20",
+		// Downloads allowed per purchase for each version (a new version gives a fresh allowance).
+		// You can grant more to one buyer from Orders in the studio.
+		"MAX_DOWNLOADS_PER_VERSION": "5",
+		// You get an email when one purchase has been downloaded from this many different IP addresses.
+		"SHARE_ALERT_IPS": "4",
+		// Optional: your YouTube channel URL, @handle, or UC... channel ID for quick video picking in the studio.
+		"YOUTUBE_CHANNEL": ""
 	},
 	"r2_buckets": [
 		{

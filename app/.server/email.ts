@@ -40,6 +40,20 @@ export async function sendAccessEmail(to: string, items: { title: string; url: s
   return send(to, items.length > 1 ? `Your ${site.name} downloads` : `Your download: ${items[0].title}`, html, text);
 }
 
+/** One-time code that unlocks downloads on a new browser. */
+export async function sendDownloadCode(to: string, code: string, title: string) {
+  if (!emailEnabled() || !to) return false;
+  const html = `<div style="background:#eceef1;padding:32px 16px;font-family:Helvetica,Arial,sans-serif;color:#565c70;font-size:15px;line-height:1.6">
+    <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #d3d7de;border-radius:12px;padding:28px">
+      <div style="font-size:22px;font-weight:700;color:#1b1f3b;margin-bottom:6px">${escapeHtml(site.name)}</div>
+      <p style="margin:0 0 16px">Your code to download ${escapeHtml(title)}:</p>
+      <div style="font-size:34px;font-weight:700;letter-spacing:8px;color:#1b1f3b;margin:0 0 16px">${code}</div>
+      <p style="margin:0">It works for 15 minutes. If you didn't try to download this skill, someone may have your download link: reply to this email and we'll help.</p>
+    </div></div>`;
+  const text = `${site.name}\n\nYour code to download ${title}: ${code}\n\nIt works for 15 minutes. If you didn't ask for it, someone may have your download link: reply to this email.`;
+  return send(to, `${code} is your ${site.name} download code`, html, text);
+}
+
 /** Short heads-up to the store owner (NOTIFY_EMAIL). Never throws. */
 export async function notifyOwner(subject: string, lines: string[]) {
   const to = String(env.NOTIFY_EMAIL || "");

@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { data, Form, Link, redirect, useFetcher, useNavigation, useRevalidator } from "react-router";
 import { env } from "cloudflare:workers";
-import { ArrowLeft, Check, Download, ExternalLink, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Download, ExternalLink, ImagePlus, Loader2, Play, Trash2, X } from "lucide-react";
 import type { Route } from "./+types/skill-edit";
 import { requireAdmin } from "~/.server/auth";
 import * as db from "~/.server/db";
 import { deleteObjects } from "~/.server/files";
 import { StatusBadge } from "~/components/admin";
 import { coverUrl, SkillFolder } from "~/components/SkillFolder";
+import { YouTubePreview } from "~/components/YouTubePreview";
 import { prepareImage } from "~/lib/image";
 import { Uploader, type SkillMeta } from "~/components/Uploader";
 import { accentKeys, accents } from "~/lib/accents";
 import { cn, formatBytes, formatDate } from "~/lib/format";
 import { site } from "~/lib/site";
+import { parseYouTubeUrl } from "~/lib/youtube";
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   await requireAdmin(request);
@@ -29,6 +31,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     categories: categories.map((c) => c.category),
     orders,
     maxGb: env.MAX_UPLOAD_GB,
+    youtubeChannel: env.YOUTUBE_CHANNEL || "",
   };
 }
 
@@ -52,6 +55,10 @@ export async function action({ params, request }: Route.ActionArgs) {
       return { error: "Stripe can't charge less than 0.50. Use 0 for a free skill.", field: "price" } satisfies FieldError;
     if (status === "published" && !skill.current_version_id)
       return { error: "Upload the skill file before publishing.", field: "status" } satisfies FieldError;
+    const rawVideo = str("preview_video_url", 300);
+    const parsedVideo = rawVideo ? parseYouTubeUrl(rawVideo) : null;
+    if (rawVideo && !parsedVideo)
+      return { error: "Enter a valid YouTube video link (like https://youtube.com/watch?v=...) or leave it empty.", field: "preview_video_url" } satisfies FieldError;
     const slug = await db.uniqueSlug(str("slug", 80) || title, skill.id);
     await db.updateSkill(skill.id, {
       title,
@@ -67,6 +74,7 @@ export async function action({ params, request }: Route.ActionArgs) {
       featured: form.get("featured") === "on",
       cover_position: (["top", "center", "bottom"].includes(str("cover_position", 10)) ? str("cover_position", 10) : skill.cover_position) as db.CoverPosition,
       cover_alt: form.has("cover_alt") ? str("cover_alt", 200) : skill.cover_alt,
+      preview_video_url: parsedVideo ? parsedVideo.url : "",
     });
     return { ok: true, savedAt: Date.now(), savedSkill: (await db.getSkillById(skill.id))! };
   }
@@ -102,7 +110,7 @@ const bump = (v?: string) => {
 };
 
 export default function SkillEdit({ loaderData, actionData }: Route.ComponentProps) {
-  const { skill, versions, categories, orders, maxGb } = loaderData;
+  const { skill, versions, categories, orders, maxGb, youtubeChannel } = loaderData;
   const nav = useNavigation();
   const revalidator = useRevalidator();
   const saving = nav.state === "submitting" && nav.formData?.get("intent") === "save";
@@ -149,6 +157,7 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
     cover_key: skill.cover_key,
     cover_position: f.cover_position,
     cover_alt: f.cover_alt,
+    preview_video_url: f.preview_video_url,
     version: skill.version,
     size: skill.size,
   };
@@ -207,6 +216,14 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
             <label htmlFor="description" className="sr-only">Description</label>
             <textarea id="description" name="description" value={f.description} onChange={set("description")} rows={14} className="input font-mono !text-[0.9rem]" />
           </Section>
+
+          <PreviewVideoPanel
+            value={f.preview_video_url}
+            title={f.title || "Untitled skill"}
+            defaultChannel={youtubeChannel}
+            error={fieldErr("preview_video_url")}
+            onChange={(v) => setF((s) => ({ ...s, preview_video_url: v }))}
+          />
 
           <Section title="Folder color" description="The color of this skill's folder in the store.">
             <fieldset>
@@ -504,6 +521,190 @@ function Field({ id, label, hint, error, className, children }: { id: string; la
   );
 }
 
+function PreviewVideoPanel({
+  value,
+  title,
+  defaultChannel,
+  error,
+  onChange,
+}: {
+  value: string;
+  title: string;
+  defaultChannel: string;
+  error: string | null;
+  onChange: (v: string) => void;
+}) {
+  const parsed = parseYouTubeUrl(value);
+  const [channelQuery, setChannelQuery] = useState(defaultChannel);
+  const [loadingChannel, setLoadingChannel] = useState(false);
+  const [channelError, setChannelError] = useState<string | null>(null);
+  const [channelInfo, setChannelInfo] = useState<{
+    channelTitle: string;
+    videos: { id: string; title: string; url: string; thumbnailUrl: string; published: string }[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (defaultChannel) return;
+    try {
+      const saved = localStorage.getItem("sv_youtube_channel");
+      if (saved) setChannelQuery(saved);
+    } catch {}
+  }, [defaultChannel]);
+
+  const loadChannel = async () => {
+    const q = channelQuery.trim();
+    if (!q) {
+      setChannelError("Enter your YouTube channel link, @handle, or UC... channel ID.");
+      return;
+    }
+    setChannelError(null);
+    setLoadingChannel(true);
+    try {
+      const res = await fetch(`/api/admin/youtube/channel?q=${encodeURIComponent(q)}`);
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        channelTitle?: string;
+        videos?: { id: string; title: string; url: string; thumbnailUrl: string; published: string }[];
+      };
+      if (!res.ok) throw new Error(body.error || "Could not load channel videos.");
+      setChannelInfo({ channelTitle: body.channelTitle || "YouTube channel", videos: body.videos || [] });
+      try {
+        localStorage.setItem("sv_youtube_channel", q);
+      } catch {}
+    } catch (e) {
+      setChannelError((e as Error).message);
+    } finally {
+      setLoadingChannel(false);
+    }
+  };
+
+  return (
+    <Section
+      title="Preview video"
+      description="Add a video from your YouTube channel. It shows automatically on the skill page for customers."
+    >
+      <Field
+        id="preview_video_url"
+        label="YouTube video link"
+        hint="Paste a watch, Shorts, or share link (or a video ID). Leave empty to remove."
+        error={error}
+      >
+        <div className="flex gap-2">
+          <input
+            id="preview_video_url"
+            name="preview_video_url"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+            className="input"
+          />
+          {value.trim() && (
+            <button
+              type="button"
+              onClick={() => onChange("")}
+              className="btn btn-line shrink-0 px-3"
+              aria-label="Clear preview video"
+            >
+              <X className="size-4" aria-hidden="true" /> Clear
+            </button>
+          )}
+        </div>
+      </Field>
+
+      {parsed ? (
+        <div className="mt-5 space-y-2">
+          <p className="text-sm font-medium text-graphite">Customer preview</p>
+          <YouTubePreview url={value} title={title} />
+        </div>
+      ) : value.trim() ? (
+        <p className="mt-3 text-sm font-medium text-warn">
+          That link isn&apos;t recognized as a YouTube video yet. Check the URL before saving.
+        </p>
+      ) : null}
+
+      <details className="mt-5 rounded-xl border border-rule bg-desk/50 p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2">
+            <Play className="size-4 text-graphite" aria-hidden="true" />
+            Pick from your YouTube channel
+          </span>
+          <span className="text-sm font-normal text-graphite">Latest uploads</span>
+        </summary>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="yt_channel_query" className="field-label">Channel link, @handle, or ID</label>
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+              <input
+                id="yt_channel_query"
+                type="text"
+                value={channelQuery}
+                onChange={(e) => setChannelQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    loadChannel();
+                  }
+                }}
+                placeholder="@yourchannel or https://www.youtube.com/@yourchannel"
+                className="input"
+              />
+              <button type="button" onClick={loadChannel} disabled={loadingChannel} className="btn btn-line shrink-0">
+                {loadingChannel && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+                {loadingChannel ? "Loading" : "Load videos"}
+              </button>
+            </div>
+            <p className="field-hint mt-1.5">Your channel handle is remembered in this browser for next time.</p>
+            {channelError && <p role="alert" className="mt-2 text-sm font-medium text-danger">{channelError}</p>}
+          </div>
+
+          {channelInfo && (
+            <div>
+              <p className="mb-2.5 text-sm font-semibold text-graphite">
+                {channelInfo.channelTitle} ({channelInfo.videos.length} recent {channelInfo.videos.length === 1 ? "video" : "videos"})
+              </p>
+              {channelInfo.videos.length === 0 ? (
+                <p className="text-sm text-graphite">No public videos found on this channel yet.</p>
+              ) : (
+                <div className="grid max-h-80 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {channelInfo.videos.map((v) => {
+                    const selected = parsed?.id === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => onChange(v.url)}
+                        className={cn(
+                          "flex min-h-11 items-center gap-3 rounded-lg border bg-paper p-2 text-left transition-colors hover:border-ink",
+                          selected ? "border-ink ring-2 ring-ink" : "border-rule",
+                        )}
+                      >
+                        <img
+                          src={v.thumbnailUrl}
+                          alt=""
+                          loading="lazy"
+                          className="aspect-video w-24 shrink-0 rounded-[5px] bg-ink object-cover"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 block text-sm font-semibold leading-snug text-ink">{v.title}</span>
+                          {v.published && (
+                            <span className="mt-1 block text-xs text-graphite">
+                              {formatDate(new Date(v.published).getTime())}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </details>
+    </Section>
+  );
+}
+
 function toForm(s: Route.ComponentProps["loaderData"]["skill"]) {
   return {
     title: s.title,
@@ -516,6 +717,7 @@ function toForm(s: Route.ComponentProps["loaderData"]["skill"]) {
     accent: s.accent,
     cover_position: s.cover_position as string,
     cover_alt: s.cover_alt,
+    preview_video_url: s.preview_video_url ?? "",
     status: s.status as string,
     featured: s.featured,
   };

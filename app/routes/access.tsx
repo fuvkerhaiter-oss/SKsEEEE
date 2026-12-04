@@ -1,8 +1,21 @@
-import { data, Link } from "react-router";
-import { Download } from "lucide-react";
+import { data, Form, Link, useNavigation } from "react-router";
+import { Download, Loader2, LockKeyhole } from "lucide-react";
 import type { Route } from "./+types/access";
 import * as db from "~/.server/db";
+import {
+  allowedPerVersion,
+  browserUnlocked,
+  checkEmailCode,
+  createEmailCode,
+  deviceCookie,
+  licenseCode,
+  maskEmail,
+  needsEmailCode,
+  versionDownloads,
+} from "~/.server/download-access";
+import { sendDownloadCode } from "~/.server/email";
 import { allow } from "~/.server/guard";
+import { clientIp } from "~/.server/util";
 import { readReviewForm, reviewForOrder, saveBuyerReview } from "~/.server/reviews";
 import { ReviewForm } from "~/components/Reviews";
 import { FolderBackground } from "~/components/SkillFolder";
@@ -12,15 +25,23 @@ import { site } from "~/lib/site";
 
 export const meta: Route.MetaFunction = () => [{ title: `Your download · ${site.name}` }, { name: "robots", content: "noindex" }];
 
-export async function loader({ params }: Route.LoaderArgs) {
+export async function loader({ params, request }: Route.LoaderArgs) {
   const order = /^[A-Za-z0-9_-]{32,64}$/.test(params.token) ? await db.getOrderByToken(params.token) : null;
   if (!order) throw data("Not found", { status: 404 });
   const skill = await db.getSkillById(order.skill_id);
   if (!skill) throw data("Not found", { status: 404 });
   const review = await reviewForOrder(order.id);
+  const unlocked = await browserUnlocked(request, order);
+  const allowed = allowedPerVersion(order);
+  const used = unlocked && skill.current_version_id ? await versionDownloads(order.id, skill.current_version_id) : 0;
   return {
-    order: { ...order, email: order.email },
+    order: { id: order.id, status: order.status, email: order.email, amount_cents: order.amount_cents, currency: order.currency, created_at: order.created_at, access_token: order.access_token },
     skill,
+    unlocked,
+    maskedEmail: maskEmail(order.email),
+    downloadsLeft: Math.max(0, allowed - used),
+    allowed,
+    licenseCode: unlocked && order.status === "paid" ? await licenseCode(order) : null,
     review: review ? { rating: review.rating, name: review.name, body: review.body, hidden: review.status === "hidden" } : null,
   };
 }
@@ -29,7 +50,30 @@ export async function action({ params, request }: Route.ActionArgs) {
   const order = /^[A-Za-z0-9_-]{32,64}$/.test(params.token) ? await db.getOrderByToken(params.token) : null;
   if (!order || order.status !== "paid") throw data("Not found", { status: 404 });
   const form = await request.formData();
-  if (form.get("intent") !== "review") return null;
+  const intent = form.get("intent");
+
+  if (intent === "send-code") {
+    if (!needsEmailCode(order)) return null;
+    if (!(await allow(`dl-code:${order.id}`, 5, 3_600_000)) || !(await allow(`dl-code-ip:${clientIp(request)}`, 10, 3_600_000)))
+      return { codeError: "Too many codes requested. Wait an hour, or contact support." };
+    const skill = await db.getSkillById(order.skill_id);
+    const sent = await sendDownloadCode(order.email, await createEmailCode(order), skill?.title ?? "your skill");
+    return sent ? { codeSent: true } : { codeError: "We couldn't send the email. Try again in a minute, or contact support." };
+  }
+
+  if (intent === "verify-code") {
+    if (!(await allow(`dl-verify-ip:${clientIp(request)}`, 30, 3_600_000))) return { codeSent: true, codeError: "Too many attempts. Wait an hour." };
+    const result = await checkEmailCode(order, String(form.get("code") ?? ""));
+    if (result === "ok") return data({ unlockedNow: true }, { headers: { "Set-Cookie": await deviceCookie(order) } });
+    const errors = {
+      wrong: "That code isn't right. Check the latest email and try again.",
+      expired: "That code has expired. Send a new one.",
+      locked: "Too many wrong tries. Send a new code.",
+    };
+    return { codeSent: result === "wrong", codeError: errors[result] };
+  }
+
+  if (intent !== "review") return null;
   const { rating, name, body, errors } = readReviewForm(form);
   if (Object.keys(errors).length) return { reviewErrors: errors };
   if (!(await allow(`order-review:${order.id}`, 10, 3_600_000)))

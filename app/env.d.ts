@@ -10,5 +10,6 @@ declare namespace Cloudflare {
     RESEND_API_KEY?: string;
     EMAIL_FROM?: string;
     TURNSTILE_SECRET_KEY?: string;
+    YOUTUBE_CHANNEL?: string;
   }
 }

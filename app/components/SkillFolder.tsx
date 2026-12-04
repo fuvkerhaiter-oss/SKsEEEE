@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useViewTransitionState } from "react-router";
+import { Play } from "lucide-react";
 import { folderStyle } from "~/lib/accents";
 import { cn, formatBytes, formatPrice } from "~/lib/format";
+import { extractYouTubeId } from "~/lib/youtube";
 import { RatingBadge } from "./Reviews";
 
 export type FolderSkill = {
@@ -14,6 +16,7 @@ export type FolderSkill = {
   cover_key: string | null;
   cover_position?: string;
   cover_alt?: string;
+  preview_video_url?: string;
   version: string | null;
   size: number | null;
   rating_avg?: number;
@@ -101,6 +104,7 @@ export function SkillFolder({
   className?: string;
 }) {
   const hasImage = Boolean(previewSrc ?? skill.cover_key);
+  const hasVideo = Boolean(extractYouTubeId(skill.preview_video_url));
   const href = `/skills/${skill.slug}`;
   // Only the folder being opened gets the shared name, so it can grow into the skill page header.
   const opening = useViewTransitionState(href);
@@ -125,11 +129,20 @@ export function SkillFolder({
               <span className="block font-display text-2xl font-bold">{formatPrice(skill.price_cents)}</span>
               <RatingBadge avg={skill.rating_avg ?? 0} count={skill.rating_count ?? 0} />
             </span>
-            {skill.version && (
+            {(hasVideo || skill.version) && (
               <span className="text-right text-sm leading-tight">
-                Version {skill.version}
-                <br />
-                {formatBytes(skill.size)}
+                {hasVideo && (
+                  <span className="mb-1 inline-flex items-center gap-1 rounded-md border border-current/35 px-2 py-0.5 text-xs font-semibold">
+                    <Play className="size-3 fill-current" aria-hidden="true" /> Video
+                  </span>
+                )}
+                {skill.version && (
+                  <span className="block">
+                    Version {skill.version}
+                    <br />
+                    {formatBytes(skill.size)}
+                  </span>
+                )}
               </span>
             )}
           </div>

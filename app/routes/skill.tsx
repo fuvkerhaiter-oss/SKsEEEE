@@ -12,9 +12,11 @@ import { clientIp } from "~/.server/util";
 import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Reviews";
 import { FileTree } from "~/components/FileTree";
 import { coverUrl, FolderBackground } from "~/components/SkillFolder";
+import { YouTubePreview } from "~/components/YouTubePreview";
 import { folderStyle } from "~/lib/accents";
 import { cn, formatBytes, formatDate, formatPrice } from "~/lib/format";
 import { site } from "~/lib/site";
+import { parseYouTubeUrl } from "~/lib/youtube";
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const skill = await db.getSkillBySlug(params.slug);
@@ -84,6 +86,8 @@ export async function action({ params, request }: Route.ActionArgs) {
 export const meta: Route.MetaFunction = ({ loaderData }) => {
   if (!loaderData) return [{ title: `Not found · ${site.name}` }];
   const s = loaderData.skill;
+  const video = parseYouTubeUrl(s.preview_video_url);
+  const ogImage = s.cover_key ? `${loaderData.origin}${coverUrl(s.cover_key)}` : video?.thumbnailUrl;
   return [
     { title: `${s.title} · ${site.name}` },
     { name: "description", content: s.tagline },
@@ -91,8 +95,9 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
     { property: "og:description", content: s.tagline },
     { property: "og:type", content: "product" },
     { property: "og:url", content: `${loaderData.origin}/skills/${s.slug}` },
-    ...(s.cover_key ? [{ property: "og:image", content: `${loaderData.origin}${coverUrl(s.cover_key)}` }] : []),
-    { name: "twitter:card", content: s.cover_key ? "summary_large_image" : "summary" },
+    ...(ogImage ? [{ property: "og:image", content: ogImage }] : []),
+    ...(video ? [{ property: "og:video", content: video.embedUrl }] : []),
+    { name: "twitter:card", content: ogImage ? "summary_large_image" : "summary" },
     { tagName: "link", rel: "canonical", href: `${loaderData.origin}/skills/${s.slug}` },
     {
       "script:ld+json": {
@@ -101,7 +106,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
         name: s.title,
         description: s.tagline,
         category: s.category,
-        ...(s.cover_key ? { image: `${loaderData.origin}${coverUrl(s.cover_key)}` } : {}),
+        ...(ogImage ? { image: ogImage } : {}),
         brand: { "@type": "Brand", name: site.name },
         offers: {
           "@type": "Offer",
@@ -122,6 +127,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
   const { skill, versions, html, checkoutReady, canceled, preview, manifest, reviews, dist, turnstileKey } = loaderData;
   const free = skill.price_cents === 0;
   const available = Boolean(skill.current_version_id && skill.version);
+  const previewVideo = parseYouTubeUrl(skill.preview_video_url);
   const nav = useNavigation();
   const busy = nav.state !== "idle" && nav.formMethod === "POST";
   const error = actionData && "error" in actionData ? (actionData.error as string) : null;
@@ -180,11 +186,17 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
 
       <div className="mt-12 grid gap-12 lg:grid-cols-[1fr_22rem]">
         <div className="min-w-0">
+          {previewVideo && (
+            <section className="mb-12" aria-labelledby="preview-video">
+              <h2 id="preview-video" className="mb-4 text-3xl font-bold">Preview</h2>
+              <YouTubePreview url={skill.preview_video_url} title={skill.title} />
+            </section>
+          )}
           {html ? (
             <article className="prose-skill" dangerouslySetInnerHTML={{ __html: html }} />
-          ) : (
+          ) : !previewVideo ? (
             <p className="text-graphite">The creator hasn't written a description yet.</p>
-          )}
+          ) : null}
 
           {manifest.length > 0 && (
             <section className="mt-16" aria-labelledby="inside">

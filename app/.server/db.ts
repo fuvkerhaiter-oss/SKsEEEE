@@ -18,6 +18,7 @@ export interface Skill {
   cover_key: string | null;
   cover_position: CoverPosition;
   cover_alt: string;
+  preview_video_url: string;
   status: SkillStatus;
   featured: boolean;
   current_version_id: string | null;
@@ -58,8 +59,11 @@ export interface Order {
   access_token: string;
   download_count: number;
   created_at: number;
-  status: "paid" | "refunded";
+  /** "revoked": the owner switched off access (e.g. the skill was leaked). */
+  status: "paid" | "refunded" | "revoked";
   payment_intent: string | null;
+  license_code?: string | null;
+  download_bonus?: number;
 }
 
 function toSkill(row: Record<string, unknown>): Skill {
@@ -74,6 +78,7 @@ function toSkill(row: Record<string, unknown>): Skill {
   return {
     ...(row as unknown as Skill),
     tags,
+    preview_video_url: String(row.preview_video_url ?? ""),
     featured: Boolean(row.featured),
     price_cents: Number(row.price_cents ?? 0),
     download_count: Number(row.download_count ?? 0),
@@ -224,6 +229,7 @@ export interface SkillInput {
   featured: boolean;
   cover_position: CoverPosition;
   cover_alt: string;
+  preview_video_url: string;
 }
 
 export async function updateSkill(id: string, input: SkillInput) {
@@ -244,6 +250,7 @@ export async function updateSkill(id: string, input: SkillInput) {
         featured: input.featured,
         cover_position: input.cover_position,
         cover_alt: input.cover_alt,
+        preview_video_url: input.preview_video_url,
         updated_at: now(),
       })
       .eq("id", id),

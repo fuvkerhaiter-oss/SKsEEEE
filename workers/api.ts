@@ -2,9 +2,22 @@ import { env } from "cloudflare:workers";
 import { Hono } from "hono";
 import { isAdmin } from "../app/.server/auth";
 import * as db from "../app/.server/db";
+import {
+  allowedPerVersion,
+  browserUnlocked,
+  licenseCode,
+  logDownload,
+  orderRef,
+  shareAlertIps,
+  versionDownloads,
+} from "../app/.server/download-access";
+import { notifyOwner } from "../app/.server/email";
 import { deleteObjects, streamObject } from "../app/.server/files";
 import { handleStripeEvent, verifyWebhook } from "../app/.server/stripe";
-import { newId, sanitizeFileName } from "../app/.server/util";
+import { clientIp, newId, sanitizeFileName } from "../app/.server/util";
+import { parseRange, planWatermarkedZip, plainPlan, streamPlan, type ZipPlan } from "../app/.server/zip-watermark";
+import { licenseFile } from "../app/lib/license-mark";
+import { parseYouTubeChannel } from "../app/lib/youtube";
 
 /**
  * Large-file strategy
@@ -28,6 +41,8 @@ const downloadName = (slug: string, version: string, fileName: string) => {
   const ext = fileName.includes(".") ? fileName.slice(fileName.lastIndexOf(".")) : ".zip";
   return `${slug}-v${version}${ext}`;
 };
+const attachment = (fileName: string) =>
+  `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 
 /* ───────────── Public: downloads ───────────── */
 
@@ -42,23 +57,96 @@ api.on(["GET", "HEAD"], "/download/free/:slug", async (c) => {
   );
 });
 
+/**
+ * Paid downloads. Every buyer gets their own copy, marked with their licence ID
+ * (see zip-watermark.ts), and only from a browser unlocked with an email code.
+ */
 api.on(["GET", "HEAD"], "/download/:token", async (c) => {
   const token = c.req.param("token");
   if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return c.json({ error: "Not found" }, 404);
   const order = await db.getOrderByToken(token);
   if (!order) return c.json({ error: "Not found" }, 404);
-  if (order.status !== "paid") return c.json({ error: "This purchase was refunded, so the download is no longer available." }, 403);
-  const perDay = Number(env.MAX_DOWNLOADS_PER_DAY || 20);
-  if (!c.req.header("range") && (await db.downloadsLastDay(order.id)) >= perDay)
-    return c.json({ error: `Download limit reached (${perDay} per day). Try again tomorrow or contact support.` }, 429);
+  if (order.status === "refunded") return c.json({ error: "This purchase was refunded, so the download is no longer available." }, 403);
+  if (order.status !== "paid") return c.json({ error: "Access to this purchase has been switched off. Contact support if you think this is a mistake." }, 403);
+  if (!(await browserUnlocked(c.req.raw, order))) return c.redirect(`/access/${token}`, 302);
+
   const skill = await db.getSkillById(order.skill_id);
   if (!skill?.current_version_id) return c.json({ error: "No file available yet" }, 404);
   const v = await db.getVersion(skill.current_version_id);
   if (!v || v.status !== "ready") return c.json({ error: "No file available yet" }, 404);
+
+  // Limits are checked before any work. A download starts at byte 0; later ranges are resumes.
+  const isGet = c.req.method === "GET";
+  const rangeHeader = c.req.header("range") ?? null;
+  const starts = !rangeHeader || /^bytes=0-/.test(rangeHeader);
+  if (isGet) {
+    const used = await versionDownloads(order.id, v.id);
+    if (starts) {
+      const perDay = Number(env.MAX_DOWNLOADS_PER_DAY || 20);
+      if ((await db.downloadsLastDay(order.id)) >= perDay)
+        return c.json({ error: `Download limit reached (${perDay} per day). Try again tomorrow or contact support.` }, 429);
+      if (used >= allowedPerVersion(order))
+        return c.json({ error: "You've used every download for this version. Contact support if you need another." }, 429);
+    } else if (used === 0) {
+      return c.json({ error: "Start the download from your download page." }, 403);
+    }
+  }
+
   // Buyers always receive the latest version → lifetime updates.
-  return streamObject(c.req.raw, v.file_key, downloadName(skill.slug, v.version, v.file_name), () =>
-    c.executionCtx.waitUntil(db.recordDownload(skill.id, order.id, country(c.req.raw))),
-  );
+  const code = await licenseCode(order);
+  const info = { code, email: order.email, orderRef: orderRef(order) };
+  const origin = new URL(c.req.url).origin;
+  const size = v.size || (await env.BUCKET.head(v.file_key))?.size || 0;
+  let plan: ZipPlan;
+  try {
+    plan = await planWatermarkedZip(v.file_key, size, info, {
+      license: (root) => ({
+        name: `${root}LICENSE.txt`,
+        text: licenseFile({ ...info, title: skill.title, issued: new Date(order.created_at).toISOString().slice(0, 10), termsUrl: `${origin}/terms` }),
+      }),
+      comment: `${skill.title} · licensed to ${order.email || "the buyer"} · ${code} · single-user licence, do not share`,
+      issuedAt: order.created_at,
+    });
+  } catch (err) {
+    // Not a zip (or unreadable): serve it as uploaded rather than lock the buyer out.
+    console.error(`Watermark skipped for version ${v.id}:`, err);
+    plan = plainPlan(size);
+  }
+
+  const etag = `"${v.id}.${code}.${plan.size}"`;
+  const ifRange = c.req.header("if-range");
+  const range = ifRange && ifRange !== etag ? null : parseRange(rangeHeader, plan.size);
+  if (range === "invalid") return new Response(null, { status: 416, headers: { "content-range": `bytes */${plan.size}` } });
+  const [start, end] = range ?? [0, plan.size - 1];
+
+  const headers = new Headers({
+    "content-type": plan.marked || plan.segments.length > 1 ? "application/zip" : "application/octet-stream",
+    "content-disposition": attachment(downloadName(skill.slug, v.version, v.file_name)),
+    "content-length": String(end - start + 1),
+    "accept-ranges": "bytes",
+    etag,
+    "cache-control": "private, no-store",
+    "x-robots-tag": "noindex",
+  });
+  if (range) headers.set("content-range", `bytes ${start}-${end}/${plan.size}`);
+  if (!isGet) return new Response(null, { status: range ? 206 : 200, headers });
+
+  if (start === 0) {
+    const req = c.req.raw;
+    c.executionCtx.waitUntil(
+      (async () => {
+        await db.recordDownload(skill.id, order.id, country(req));
+        const { distinctIps, newIp } = await logDownload(order, v.id, clientIp(req), country(req));
+        if (newIp && distinctIps === shareAlertIps())
+          await notifyOwner(`Possible shared link: ${skill.title}`, [
+            `Order ${orderRef(order)} (${order.email || "no email"}, licence ${code}) has now been downloaded from ${distinctIps} different IP addresses.`,
+            `Check it under Orders in the studio: ${origin}/admin/orders?q=${encodeURIComponent(code)}`,
+          ]);
+      })().catch((err) => console.error("download log failed", err)),
+    );
+  }
+  const body = streamPlan(v.file_key, plan, start, end, (p) => c.executionCtx.waitUntil(p));
+  return new Response(body, { status: range ? 206 : 200, headers });
 });
 
 api.get("/media/covers/:skillId/:file", async (c) => {
@@ -211,6 +299,77 @@ api.delete("/admin/skills/:id/cover", async (c) => {
   }
   return c.json({ ok: true });
 });
+
+api.get("/admin/youtube/channel", async (c) => {
+  const raw = c.req.query("q") || env.YOUTUBE_CHANNEL || "";
+  const ref = parseYouTubeChannel(raw);
+  if (!ref) {
+    return c.json({ error: "Enter a YouTube channel link, @handle, or UC... channel ID." }, 400);
+  }
+
+  let channelId = ref.kind === "id" ? ref.channelId : null;
+  if (!channelId && ref.kind === "path") {
+    const res = await fetch(`https://www.youtube.com${ref.path}`, {
+      headers: {
+        "user-agent": "Mozilla/5.0 (compatible; Skillvault/1.0)",
+        "accept-language": "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) {
+      return c.json({ error: "Could not find that YouTube channel. Check the handle or link." }, 404);
+    }
+    const html = await res.text();
+    const match =
+      html.match(/"externalId":"(UC[A-Za-z0-9_-]{22})"/) ??
+      html.match(/"channelId":"(UC[A-Za-z0-9_-]{22})"/) ??
+      html.match(/https:\/\/www\.youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})/);
+    channelId = match?.[1] ?? null;
+  }
+
+  if (!channelId) {
+    return c.json({ error: "Could not resolve that channel ID. Try pasting the channel ID (starts with UC) or paste the video link directly." }, 404);
+  }
+
+  const feedRes = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, {
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!feedRes.ok) {
+    return c.json({ error: "Could not load videos from that YouTube channel." }, 502);
+  }
+
+  const xml = await feedRes.text();
+  const channelTitle = decodeXml(xml.match(/<author>\s*<name>([^<]+)<\/name>/)?.[1] ?? "");
+  const videos = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g))
+    .slice(0, 15)
+    .map((m) => {
+      const entry = m[1];
+      const id = entry.match(/<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>/)?.[1];
+      const title = decodeXml(entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "");
+      const published = entry.match(/<published>([^<]+)<\/published>/)?.[1] ?? "";
+      if (!id) return null;
+      return {
+        id,
+        title: title || "Untitled video",
+        url: `https://www.youtube.com/watch?v=${id}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        published,
+      };
+    })
+    .filter((v): v is NonNullable<typeof v> => v !== null);
+
+  return c.json({ channelId, channelTitle, videos });
+});
+
+function decodeXml(s: string) {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/gi, "'")
+    .trim();
+}
 
 api.onError((err, c) => {
   console.error(err);
