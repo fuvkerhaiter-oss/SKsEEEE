@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { maybe, must, supabase } from "./supabase";
 import { newId, now } from "./util";
 
 export type ReviewStatus = "pending" | "published" | "hidden";
@@ -23,106 +23,160 @@ export type PublicReview = Pick<Review, "id" | "name" | "rating" | "body" | "rep
   verified: boolean;
 };
 
-const db = () => env.DB;
+function toReview(row: Record<string, unknown>): Review {
+  return {
+    ...(row as unknown as Review),
+    rating: Number(row.rating ?? 0),
+    replied_at: row.replied_at == null ? null : Number(row.replied_at),
+    created_at: Number(row.created_at ?? 0),
+    updated_at: Number(row.updated_at ?? 0),
+  };
+}
 
 export async function recalcRating(skillId: string) {
-  await db()
-    .prepare(
-      `UPDATE skills SET
-         rating_avg = COALESCE((SELECT AVG(rating) FROM reviews WHERE skill_id = ?1 AND status = 'published'), 0),
-         rating_count = (SELECT COUNT(*) FROM reviews WHERE skill_id = ?1 AND status = 'published')
-       WHERE id = ?1`,
-    )
-    .bind(skillId)
-    .run();
+  must(await supabase().rpc("recalc_skill_rating", { p_skill_id: skillId }));
 }
 
 export async function publishedReviews(skillId: string, limit = 50): Promise<PublicReview[]> {
-  const { results } = await db()
-    .prepare(
-      `SELECT id, name, rating, body, reply, replied_at, created_at, order_id IS NOT NULL AS verified
-       FROM reviews WHERE skill_id = ? AND status = 'published'
-       ORDER BY created_at DESC LIMIT ?`,
-    )
-    .bind(skillId, limit)
-    .all<Omit<PublicReview, "verified"> & { verified: number }>();
-  return results.map((r) => ({ ...r, verified: Boolean(r.verified) }));
+  const rows = must(
+    await supabase()
+      .from("reviews")
+      .select("id, name, rating, body, reply, replied_at, created_at, order_id")
+      .eq("skill_id", skillId)
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .limit(limit),
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    rating: Number(r.rating),
+    body: String(r.body),
+    reply: r.reply == null ? null : String(r.reply),
+    replied_at: r.replied_at == null ? null : Number(r.replied_at),
+    created_at: Number(r.created_at),
+    verified: r.order_id !== null,
+  }));
 }
 
 /** Count of published reviews per star (index 0 = 1 star). */
 export async function ratingDistribution(skillId: string) {
-  const { results } = await db()
-    .prepare(`SELECT rating, COUNT(*) AS n FROM reviews WHERE skill_id = ? AND status = 'published' GROUP BY rating`)
-    .bind(skillId)
-    .all<{ rating: number; n: number }>();
+  const rows = must(
+    await supabase().from("reviews").select("rating").eq("skill_id", skillId).eq("status", "published"),
+  );
   const dist = [0, 0, 0, 0, 0];
-  for (const r of results) dist[r.rating - 1] = r.n;
+  for (const r of rows) {
+    const rating = Number(r.rating);
+    if (rating >= 1 && rating <= 5) dist[rating - 1]++;
+  }
   return dist;
 }
 
 export async function reviewForOrder(orderId: string) {
-  return db().prepare(`SELECT * FROM reviews WHERE order_id = ?`).bind(orderId).first<Review>();
+  const row = maybe(await supabase().from("reviews").select("*").eq("order_id", orderId).maybeSingle());
+  return row ? toReview(row) : null;
 }
 
 /** Verified buyers: one review per purchase, published right away, editable. */
 export async function saveBuyerReview(o: { orderId: string; skillId: string; email: string; name: string; rating: number; body: string }) {
-  const t = now();
-  await db()
-    .prepare(
-      `INSERT INTO reviews (id, skill_id, order_id, name, email, rating, body, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)
-       ON CONFLICT(order_id) DO UPDATE SET name = excluded.name, rating = excluded.rating, body = excluded.body,
-         status = CASE WHEN reviews.status = 'hidden' THEN 'hidden' ELSE 'published' END, updated_at = excluded.updated_at`,
-    )
-    .bind(newId("rev"), o.skillId, o.orderId, o.name, o.email, o.rating, o.body, t, t)
-    .run();
-  await recalcRating(o.skillId);
+  must(
+    await supabase().rpc("upsert_buyer_review", {
+      p_id: newId("rev"),
+      p_skill_id: o.skillId,
+      p_order_id: o.orderId,
+      p_name: o.name,
+      p_email: o.email,
+      p_rating: o.rating,
+      p_body: o.body,
+      p_now: now(),
+    }),
+  );
 }
 
 /** Visitors (free skills): held for approval before anyone sees them. */
 export async function savePublicReview(o: { skillId: string; email: string; name: string; rating: number; body: string }) {
   const t = now();
-  await db()
-    .prepare(
-      `INSERT INTO reviews (id, skill_id, order_id, name, email, rating, body, status, created_at, updated_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, 'pending', ?, ?)`,
-    )
-    .bind(newId("rev"), o.skillId, o.name, o.email, o.rating, o.body, t, t)
-    .run();
+  must(
+    await supabase().from("reviews").insert({
+      id: newId("rev"),
+      skill_id: o.skillId,
+      order_id: null,
+      name: o.name,
+      email: o.email,
+      rating: o.rating,
+      body: o.body,
+      status: "pending",
+      created_at: t,
+      updated_at: t,
+    }),
+  );
 }
 
 /* ───────────── Moderation ───────────── */
 
 export async function adminReviews(status?: ReviewStatus) {
-  const where = status ? `WHERE r.status = ?` : "";
-  const stmt = db().prepare(
-    `SELECT r.*, s.title AS skill_title, s.slug AS skill_slug FROM reviews r JOIN skills s ON s.id = r.skill_id
-     ${where} ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 300`,
-  );
-  const { results } = await (status ? stmt.bind(status) : stmt).all<Review & { skill_title: string; skill_slug: string }>();
-  return results;
+  let q = supabase()
+    .from("reviews")
+    .select("*, skills(title, slug)")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (status) q = q.eq("status", status);
+  const rows = must(await q) as (Record<string, unknown> & {
+    skills: { title: string; slug: string } | { title: string; slug: string }[] | null;
+  })[];
+  const mapped = rows.map((r) => {
+    const { skills, ...rest } = r;
+    const s = Array.isArray(skills) ? skills[0] : skills;
+    return {
+      ...toReview(rest),
+      skill_title: String(s?.title ?? ""),
+      skill_slug: String(s?.slug ?? ""),
+    };
+  });
+  mapped.sort((a, b) => {
+    const pa = a.status === "pending" ? 0 : 1;
+    const pb = b.status === "pending" ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return b.created_at - a.created_at;
+  });
+  return mapped;
 }
 
 export async function pendingCount() {
-  const r = await db().prepare(`SELECT COUNT(*) AS n FROM reviews WHERE status = 'pending'`).first<{ n: number }>();
-  return r?.n ?? 0;
+  const { count, error } = await supabase()
+    .from("reviews")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "pending");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }
 
 export async function setReviewStatus(id: string, status: ReviewStatus) {
-  const r = await db().prepare(`UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? RETURNING skill_id`).bind(status, now(), id).first<{ skill_id: string }>();
-  if (r) await recalcRating(r.skill_id);
+  const r = maybe(
+    await supabase()
+      .from("reviews")
+      .update({ status, updated_at: now() })
+      .eq("id", id)
+      .select("skill_id")
+      .maybeSingle<{ skill_id: string }>(),
+  );
+  if (r?.skill_id) await recalcRating(String(r.skill_id));
 }
 
 export async function replyToReview(id: string, reply: string) {
-  await db()
-    .prepare(`UPDATE reviews SET reply = ?, replied_at = ?, updated_at = ? WHERE id = ?`)
-    .bind(reply || null, reply ? now() : null, now(), id)
-    .run();
+  must(
+    await supabase()
+      .from("reviews")
+      .update({ reply: reply || null, replied_at: reply ? now() : null, updated_at: now() })
+      .eq("id", id),
+  );
 }
 
 export async function deleteReview(id: string) {
-  const r = await db().prepare(`DELETE FROM reviews WHERE id = ? RETURNING skill_id`).bind(id).first<{ skill_id: string }>();
-  if (r) await recalcRating(r.skill_id);
+  const r = maybe(
+    await supabase().from("reviews").delete().eq("id", id).select("skill_id").maybeSingle<{ skill_id: string }>(),
+  );
+  if (r?.skill_id) await recalcRating(String(r.skill_id));
 }
 
 /* ───────────── Validation shared by both forms ───────────── */

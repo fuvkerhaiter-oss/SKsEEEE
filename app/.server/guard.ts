@@ -1,22 +1,20 @@
 import { env } from "cloudflare:workers";
-import { clientIp } from "./util";
+import { must, supabase } from "./supabase";
+import { clientIp, now } from "./util";
 
 /**
- * Fixed-window rate limit stored in D1. Returns true when the action is allowed.
+ * Fixed-window rate limit stored in Supabase. Returns true when the action is allowed.
  * Example: allow(`review:${ip}`, 5, 3600_000) → 5 reviews per hour per IP.
  */
 export async function allow(key: string, limit: number, windowMs: number) {
-  const t = Date.now();
-  const row = await env.DB.prepare(
-    `INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?)
-     ON CONFLICT(key) DO UPDATE SET
-       count = CASE WHEN window_start < ? THEN 1 ELSE count + 1 END,
-       window_start = CASE WHEN window_start < ? THEN ? ELSE window_start END
-     RETURNING count`,
-  )
-    .bind(key, t, t - windowMs, t - windowMs, t)
-    .first<{ count: number }>();
-  return (row?.count ?? 1) <= limit;
+  const count = must(
+    await supabase().rpc("allow_rate_limit", {
+      p_key: key,
+      p_window_ms: windowMs,
+      p_now: now(),
+    }),
+  );
+  return Number(count ?? 1) <= limit;
 }
 
 /* ───────────── Cloudflare Turnstile (optional bot protection) ───────────── */
@@ -32,7 +30,7 @@ export async function verifyHuman(form: FormData, request: Request) {
   if (!token) return false;
   const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
     method: "POST",
-    body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: clientIp(request) }),
+    body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY ?? "", response: token, remoteip: clientIp(request) }),
   });
   const data = (await res.json().catch(() => ({}))) as { success?: boolean };
   return Boolean(data.success);

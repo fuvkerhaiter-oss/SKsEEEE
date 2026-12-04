@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { maybe, must, supabase } from "./supabase";
 import { newId, now, randomToken, slugify } from "./util";
 
 export type SkillStatus = "draft" | "published" | "archived";
@@ -62,118 +62,136 @@ export interface Order {
   payment_intent: string | null;
 }
 
-const db = () => env.DB;
-
-const SKILL_SELECT = `
-  SELECT s.*, v.version AS version, v.size AS size, v.file_count AS file_count, v.created_at AS released_at
-  FROM skills s
-  LEFT JOIN skill_versions v ON v.id = s.current_version_id AND v.status = 'ready'`;
-
 function toSkill(row: Record<string, unknown>): Skill {
   let tags: string[] = [];
-  try {
-    tags = JSON.parse(String(row.tags ?? "[]"));
-  } catch {}
-  return { ...(row as unknown as Skill), tags, featured: Boolean(row.featured) };
+  if (Array.isArray(row.tags)) {
+    tags = row.tags.map(String);
+  } else {
+    try {
+      tags = JSON.parse(String(row.tags ?? "[]"));
+    } catch {}
+  }
+  return {
+    ...(row as unknown as Skill),
+    tags,
+    featured: Boolean(row.featured),
+    price_cents: Number(row.price_cents ?? 0),
+    download_count: Number(row.download_count ?? 0),
+    rating_avg: Number(row.rating_avg ?? 0),
+    rating_count: Number(row.rating_count ?? 0),
+    created_at: Number(row.created_at ?? 0),
+    updated_at: Number(row.updated_at ?? 0),
+    version: row.version == null ? null : String(row.version),
+    size: row.size == null ? null : Number(row.size),
+    file_count: row.file_count == null ? null : Number(row.file_count),
+    released_at: row.released_at == null ? null : Number(row.released_at),
+  };
 }
 
-const like = (q: string) => `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+function toVersion(row: Record<string, unknown>): SkillVersion {
+  return {
+    ...(row as unknown as SkillVersion),
+    size: Number(row.size ?? 0),
+    file_count: row.file_count == null ? null : Number(row.file_count),
+    created_at: Number(row.created_at ?? 0),
+  };
+}
+
+function toOrder(row: Record<string, unknown>): Order {
+  return {
+    ...(row as unknown as Order),
+    amount_cents: Number(row.amount_cents ?? 0),
+    download_count: Number(row.download_count ?? 0),
+    created_at: Number(row.created_at ?? 0),
+  };
+}
+
+async function attachVersion(row: Record<string, unknown>): Promise<Skill> {
+  const versionId = row.current_version_id ? String(row.current_version_id) : null;
+  if (!versionId) {
+    return toSkill({ ...row, version: null, size: null, file_count: null, released_at: null });
+  }
+  const v = maybe(
+    await supabase()
+      .from("skill_versions")
+      .select("version, size, file_count, created_at")
+      .eq("id", versionId)
+      .eq("status", "ready")
+      .maybeSingle<{ version: string; size: number; file_count: number | null; created_at: number }>(),
+  );
+  return toSkill({
+    ...row,
+    version: v?.version ?? null,
+    size: v?.size ?? null,
+    file_count: v?.file_count ?? null,
+    released_at: v?.created_at ?? null,
+  });
+}
 
 /* ───────────────────────────── Storefront ───────────────────────────── */
 
 export async function listPublishedSkills(
   opts: { q?: string; category?: string; price?: string; limit?: number } = {},
 ) {
-  const where = ["s.status = 'published'"];
-  const binds: unknown[] = [];
-  if (opts.q) {
-    where.push(
-      "(s.title LIKE ? ESCAPE '\\' OR s.tagline LIKE ? ESCAPE '\\' OR s.tags LIKE ? ESCAPE '\\' OR s.category LIKE ? ESCAPE '\\')",
-    );
-    const l = like(opts.q);
-    binds.push(l, l, l, l);
-  }
-  if (opts.category) {
-    where.push("s.category = ?");
-    binds.push(opts.category);
-  }
-  if (opts.price === "free") where.push("s.price_cents = 0");
-  if (opts.price === "paid") where.push("s.price_cents > 0");
-  binds.push(opts.limit ?? 200);
-  const { results } = await db()
-    .prepare(
-      `${SKILL_SELECT} WHERE ${where.join(" AND ")} ORDER BY s.featured DESC, s.created_at DESC LIMIT ?`,
-    )
-    .bind(...binds)
-    .all();
-  return results.map(toSkill);
+  const rows = must(
+    await supabase().rpc("list_published_skills", {
+      p_q: opts.q ?? null,
+      p_category: opts.category ?? null,
+      p_price: opts.price ?? null,
+      p_limit: opts.limit ?? 200,
+    }),
+  ) as Record<string, unknown>[];
+  return rows.map(toSkill);
 }
 
 export async function listCategories() {
-  const { results } = await db()
-    .prepare(
-      `SELECT category, COUNT(*) AS count FROM skills WHERE status = 'published' GROUP BY category ORDER BY count DESC, category`,
-    )
-    .all<{ category: string; count: number }>();
-  return results;
+  const rows = must(await supabase().rpc("list_categories")) as { category: string; count: number }[];
+  return rows.map((r) => ({ category: String(r.category), count: Number(r.count) }));
 }
 
 export async function publicStats() {
-  const row = await db()
-    .prepare(
-      `SELECT COUNT(*) AS skills,
-              COALESCE(SUM(CASE WHEN price_cents = 0 THEN 1 ELSE 0 END), 0) AS free,
-              COALESCE(SUM(download_count), 0) AS downloads
-       FROM skills WHERE status = 'published'`,
-    )
-    .first<{ skills: number; free: number; downloads: number }>();
-  return row ?? { skills: 0, free: 0, downloads: 0 };
+  const row = must(await supabase().rpc("public_stats")) as { skills: number; free: number; downloads: number } | null;
+  return row
+    ? { skills: Number(row.skills ?? 0), free: Number(row.free ?? 0), downloads: Number(row.downloads ?? 0) }
+    : { skills: 0, free: 0, downloads: 0 };
 }
 
 export async function getSkillBySlug(slug: string) {
-  const row = await db().prepare(`${SKILL_SELECT} WHERE s.slug = ?`).bind(slug).first();
-  return row ? toSkill(row) : null;
+  const row = maybe(await supabase().from("skills").select("*").eq("slug", slug).maybeSingle());
+  return row ? attachVersion(row) : null;
 }
 
 export async function getSkillById(id: string) {
-  const row = await db().prepare(`${SKILL_SELECT} WHERE s.id = ?`).bind(id).first();
-  return row ? toSkill(row) : null;
+  const row = maybe(await supabase().from("skills").select("*").eq("id", id).maybeSingle());
+  return row ? attachVersion(row) : null;
 }
 
 export async function listReadyVersions(skillId: string) {
-  const { results } = await db()
-    .prepare(
-      `SELECT * FROM skill_versions WHERE skill_id = ? AND status = 'ready' ORDER BY created_at DESC`,
-    )
-    .bind(skillId)
-    .all<SkillVersion>();
-  return results;
+  const rows = must(
+    await supabase()
+      .from("skill_versions")
+      .select("*")
+      .eq("skill_id", skillId)
+      .eq("status", "ready")
+      .order("created_at", { ascending: false }),
+  );
+  return rows.map(toVersion);
 }
 
 /* ───────────────────────────── Admin: skills ───────────────────────────── */
 
 export async function adminListSkills() {
-  const { results } = await db()
-    .prepare(
-      `${SKILL_SELECT.replace(
-        "SELECT s.*,",
-        `SELECT s.*,
-          (SELECT COUNT(*) FROM orders o WHERE o.skill_id = s.id) AS sales,
-          (SELECT COALESCE(SUM(amount_cents), 0) FROM orders o WHERE o.skill_id = s.id) AS revenue,`,
-      )} ORDER BY s.updated_at DESC`,
-    )
-    .all();
-  return results.map((r) => ({ ...toSkill(r), sales: Number(r.sales), revenue: Number(r.revenue) }));
+  const rows = must(await supabase().rpc("admin_list_skills")) as Record<string, unknown>[];
+  return rows.map((r) => ({ ...toSkill(r), sales: Number(r.sales ?? 0), revenue: Number(r.revenue ?? 0) }));
 }
 
 export async function uniqueSlug(base: string, exceptId?: string) {
   const root = slugify(base);
   let candidate = root;
   for (let i = 2; i < 500; i++) {
-    const hit = await db()
-      .prepare(`SELECT id FROM skills WHERE slug = ? AND id != ?`)
-      .bind(candidate, exceptId ?? "")
-      .first();
+    let q = supabase().from("skills").select("id").eq("slug", candidate);
+    if (exceptId) q = q.neq("id", exceptId);
+    const hit = maybe(await q.maybeSingle());
     if (!hit) return candidate;
     candidate = `${root}-${i}`;
   }
@@ -184,12 +202,11 @@ export async function createDraftSkill() {
   const id = newId("skl");
   const t = now();
   const slug = await uniqueSlug(`untitled-skill-${id.slice(-5)}`);
-  await db()
-    .prepare(
-      `INSERT INTO skills (id, slug, title, created_at, updated_at) VALUES (?, ?, 'Untitled skill', ?, ?)`,
-    )
-    .bind(id, slug, t, t)
-    .run();
+  must(
+    await supabase()
+      .from("skills")
+      .insert({ id, slug, title: "Untitled skill", created_at: t, updated_at: t }),
+  );
   return id;
 }
 
@@ -210,113 +227,124 @@ export interface SkillInput {
 }
 
 export async function updateSkill(id: string, input: SkillInput) {
-  await db()
-    .prepare(
-      `UPDATE skills SET title = ?, slug = ?, tagline = ?, description = ?, category = ?, tags = ?,
-         price_cents = ?, accent = ?, glyph = ?, status = ?, featured = ?, cover_position = ?, cover_alt = ?, updated_at = ? WHERE id = ?`,
-    )
-    .bind(
-      input.title,
-      input.slug,
-      input.tagline,
-      input.description,
-      input.category,
-      JSON.stringify(input.tags),
-      input.price_cents,
-      input.accent,
-      input.glyph,
-      input.status,
-      input.featured ? 1 : 0,
-      input.cover_position,
-      input.cover_alt,
-      now(),
-      id,
-    )
-    .run();
+  must(
+    await supabase()
+      .from("skills")
+      .update({
+        title: input.title,
+        slug: input.slug,
+        tagline: input.tagline,
+        description: input.description,
+        category: input.category,
+        tags: input.tags,
+        price_cents: input.price_cents,
+        accent: input.accent,
+        glyph: input.glyph,
+        status: input.status,
+        featured: input.featured,
+        cover_position: input.cover_position,
+        cover_alt: input.cover_alt,
+        updated_at: now(),
+      })
+      .eq("id", id),
+  );
 }
 
 export async function setCover(id: string, key: string | null) {
-  await db().prepare(`UPDATE skills SET cover_key = ?, updated_at = ? WHERE id = ?`).bind(key, now(), id).run();
+  must(await supabase().from("skills").update({ cover_key: key, updated_at: now() }).eq("id", id));
 }
 
 export async function countOrdersForSkill(id: string) {
-  const r = await db().prepare(`SELECT COUNT(*) AS n FROM orders WHERE skill_id = ?`).bind(id).first<{ n: number }>();
-  return r?.n ?? 0;
+  const { count, error } = await supabase()
+    .from("orders")
+    .select("id", { count: "exact", head: true })
+    .eq("skill_id", id);
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }
 
 /** Deletes the skill row + versions. Returns the R2 keys the caller must remove. */
 export async function deleteSkill(id: string) {
   const skill = await getSkillById(id);
-  const { results } = await db()
-    .prepare(`SELECT file_key FROM skill_versions WHERE skill_id = ?`)
-    .bind(id)
-    .all<{ file_key: string }>();
-  await db().batch([
-    db().prepare(`DELETE FROM skill_versions WHERE skill_id = ?`).bind(id),
-    db().prepare(`DELETE FROM downloads WHERE skill_id = ?`).bind(id),
-    db().prepare(`DELETE FROM reviews WHERE skill_id = ?`).bind(id),
-    db().prepare(`DELETE FROM skills WHERE id = ?`).bind(id),
-  ]);
-  return [...results.map((r) => r.file_key), ...(skill?.cover_key ? [skill.cover_key] : [])];
+  const versions = must(await supabase().from("skill_versions").select("file_key").eq("skill_id", id));
+  must(await supabase().from("downloads").delete().eq("skill_id", id));
+  must(await supabase().from("skills").delete().eq("id", id));
+  return [...versions.map((r) => String(r.file_key)), ...(skill?.cover_key ? [skill.cover_key] : [])];
 }
 
 /* ───────────────────────────── Admin: versions ───────────────────────────── */
 
 export async function listVersions(skillId: string) {
-  const { results } = await db()
-    .prepare(`SELECT * FROM skill_versions WHERE skill_id = ? ORDER BY created_at DESC`)
-    .bind(skillId)
-    .all<SkillVersion>();
-  return results;
+  const rows = must(
+    await supabase()
+      .from("skill_versions")
+      .select("*")
+      .eq("skill_id", skillId)
+      .order("created_at", { ascending: false }),
+  );
+  return rows.map(toVersion);
 }
 
 export async function getVersion(id: string) {
-  return db().prepare(`SELECT * FROM skill_versions WHERE id = ?`).bind(id).first<SkillVersion>();
+  const row = maybe(await supabase().from("skill_versions").select("*").eq("id", id).maybeSingle());
+  return row ? toVersion(row) : null;
 }
 
 export async function createVersion(v: Omit<SkillVersion, "status" | "created_at" | "manifest">) {
-  await db()
-    .prepare(
-      `INSERT INTO skill_versions (id, skill_id, version, changelog, file_key, file_name, size, file_count, upload_id, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?)`,
-    )
-    .bind(v.id, v.skill_id, v.version, v.changelog, v.file_key, v.file_name, v.size, v.file_count, v.upload_id, now())
-    .run();
+  must(
+    await supabase().from("skill_versions").insert({
+      id: v.id,
+      skill_id: v.skill_id,
+      version: v.version,
+      changelog: v.changelog,
+      file_key: v.file_key,
+      file_name: v.file_name,
+      size: v.size,
+      file_count: v.file_count,
+      upload_id: v.upload_id,
+      status: "uploading",
+      created_at: now(),
+    }),
+  );
 }
 
 export async function finalizeVersion(v: SkillVersion, size: number, fileCount: number | null, manifest: string | null) {
-  const t = now();
-  await db().batch([
-    db()
-      .prepare(
-        `UPDATE skill_versions SET status = 'ready', size = ?, file_count = COALESCE(?, file_count), manifest = ?, upload_id = NULL, created_at = ? WHERE id = ?`,
-      )
-      .bind(size, fileCount, manifest, t, v.id),
-    db().prepare(`UPDATE skills SET current_version_id = ?, updated_at = ? WHERE id = ?`).bind(v.id, t, v.skill_id),
-  ]);
+  must(
+    await supabase().rpc("finalize_skill_version", {
+      p_version_id: v.id,
+      p_skill_id: v.skill_id,
+      p_size: size,
+      p_file_count: fileCount,
+      p_manifest: manifest,
+      p_now: now(),
+    }),
+  );
 }
 
 export async function setCurrentVersion(skillId: string, versionId: string) {
-  await db()
-    .prepare(
-      `UPDATE skills SET current_version_id = ?, updated_at = ? WHERE id = ?
-         AND EXISTS (SELECT 1 FROM skill_versions WHERE id = ? AND skill_id = ? AND status = 'ready')`,
-    )
-    .bind(versionId, now(), skillId, versionId, skillId)
-    .run();
+  must(
+    await supabase().rpc("set_current_skill_version", {
+      p_skill_id: skillId,
+      p_version_id: versionId,
+      p_now: now(),
+    }),
+  );
 }
 
 export async function deleteVersionRow(id: string) {
-  await db().prepare(`DELETE FROM skill_versions WHERE id = ?`).bind(id).run();
+  must(await supabase().from("skill_versions").delete().eq("id", id));
 }
 
 /** Uploads abandoned for more than a day (closed tab, crash). */
 export async function staleUploads(olderThanMs = 24 * 3600 * 1000) {
-  const { results } = await db()
-    .prepare(`SELECT * FROM skill_versions WHERE status = 'uploading' AND created_at < ?`)
-    .bind(now() - olderThanMs)
-    .all<SkillVersion>();
-  return results;
+  const rows = must(
+    await supabase()
+      .from("skill_versions")
+      .select("*")
+      .eq("status", "uploading")
+      .lt("created_at", now() - olderThanMs),
+  );
+  return rows.map(toVersion);
 }
 
 /* ───────────────────────────── Orders ───────────────────────────── */
@@ -329,108 +357,119 @@ export async function insertOrder(o: {
   stripe_session_id: string;
   payment_intent: string | null;
 }) {
-  const res = await db()
-    .prepare(
-      `INSERT OR IGNORE INTO orders (id, skill_id, email, amount_cents, currency, stripe_session_id, payment_intent, access_token, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(newId("ord"), o.skill_id, o.email.toLowerCase(), o.amount_cents, o.currency, o.stripe_session_id, o.payment_intent, randomToken(), now())
-    .run();
-  const order = await getOrderBySession(o.stripe_session_id);
-  return { order: order!, created: (res.meta.changes ?? 0) > 0 };
+  const res = must(
+    await supabase().rpc("insert_order_idempotent", {
+      p_id: newId("ord"),
+      p_skill_id: o.skill_id,
+      p_email: o.email,
+      p_amount_cents: o.amount_cents,
+      p_currency: o.currency,
+      p_stripe_session_id: o.stripe_session_id,
+      p_payment_intent: o.payment_intent,
+      p_access_token: randomToken(),
+      p_now: now(),
+    }),
+  ) as { order: Record<string, unknown>; created: boolean };
+  return { order: toOrder(res.order), created: Boolean(res.created) };
 }
 
 export async function getOrderBySession(sessionId: string) {
-  return db().prepare(`SELECT * FROM orders WHERE stripe_session_id = ?`).bind(sessionId).first<Order>();
+  const row = maybe(await supabase().from("orders").select("*").eq("stripe_session_id", sessionId).maybeSingle());
+  return row ? toOrder(row) : null;
 }
 
 export async function getOrderByToken(token: string) {
-  return db().prepare(`SELECT * FROM orders WHERE access_token = ?`).bind(token).first<Order>();
+  const row = maybe(await supabase().from("orders").select("*").eq("access_token", token).maybeSingle());
+  return row ? toOrder(row) : null;
 }
 
 export async function ordersByEmail(email: string) {
-  const { results } = await db()
-    .prepare(
-      `SELECT o.access_token, s.title FROM orders o JOIN skills s ON s.id = o.skill_id WHERE o.email = ? AND o.status = 'paid' ORDER BY o.created_at DESC LIMIT 50`,
-    )
-    .bind(email.toLowerCase())
-    .all<{ access_token: string; title: string }>();
-  return results;
+  const rows = must(
+    await supabase()
+      .from("orders")
+      .select("access_token, skills(title)")
+      .eq("email", email.toLowerCase())
+      .eq("status", "paid")
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ) as { access_token: string; skills: { title: string } | { title: string }[] | null }[];
+  return rows.map((r) => ({
+    access_token: r.access_token,
+    title: Array.isArray(r.skills) ? (r.skills[0]?.title ?? "") : (r.skills?.title ?? ""),
+  }));
 }
 
 export async function listOrders(q?: string, limit = 200) {
-  const where = q ? `WHERE o.email LIKE ? ESCAPE '\\' OR s.title LIKE ? ESCAPE '\\'` : "";
-  const stmt = db().prepare(
-    `SELECT o.*, s.title AS skill_title, s.slug AS skill_slug FROM orders o
-     JOIN skills s ON s.id = o.skill_id ${where} ORDER BY o.created_at DESC LIMIT ?`,
-  );
-  const { results } = await (q ? stmt.bind(like(q), like(q), limit) : stmt.bind(limit)).all<
-    Order & { skill_title: string; skill_slug: string }
-  >();
-  return results;
+  const rows = must(
+    await supabase().rpc("admin_list_orders", {
+      p_q: q ?? null,
+      p_limit: limit,
+    }),
+  ) as (Record<string, unknown> & { skill_title: string; skill_slug: string })[];
+  return rows.map((r) => ({ ...toOrder(r), skill_title: String(r.skill_title), skill_slug: String(r.skill_slug) }));
 }
 
 /* ───────────────────────────── Downloads & stats ───────────────────────────── */
 
 export async function recordDownload(skillId: string, orderId: string | null, country: string | null) {
-  const stmts = [
-    db()
-      .prepare(`INSERT INTO downloads (skill_id, order_id, country, created_at) VALUES (?, ?, ?, ?)`)
-      .bind(skillId, orderId, country, now()),
-    db().prepare(`UPDATE skills SET download_count = download_count + 1 WHERE id = ?`).bind(skillId),
-  ];
-  if (orderId)
-    stmts.push(db().prepare(`UPDATE orders SET download_count = download_count + 1 WHERE id = ?`).bind(orderId));
-  await db().batch(stmts);
+  must(
+    await supabase().rpc("record_download", {
+      p_skill_id: skillId,
+      p_order_id: orderId,
+      p_country: country,
+      p_now: now(),
+    }),
+  );
 }
 
 const DAY = 86_400_000;
 
 export async function dashboardStats() {
-  const since = now() - 30 * DAY;
-  const [totals, last30, dl30, revenueSeries, downloadSeries, top, recent, skillCounts, storage] = await db().batch([
-    db().prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(amount_cents), 0) AS revenue FROM orders`),
-    db().prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(amount_cents), 0) AS revenue FROM orders WHERE created_at >= ?`).bind(since),
-    db().prepare(`SELECT COUNT(*) AS n FROM downloads WHERE created_at >= ?`).bind(since),
-    db()
-      .prepare(`SELECT CAST(created_at / ${DAY} AS INTEGER) AS day, SUM(amount_cents) AS v FROM orders WHERE created_at >= ? GROUP BY day`)
-      .bind(since),
-    db()
-      .prepare(`SELECT CAST(created_at / ${DAY} AS INTEGER) AS day, COUNT(*) AS v FROM downloads WHERE created_at >= ? GROUP BY day`)
-      .bind(since),
-    db().prepare(
-      `SELECT s.id, s.title, s.slug, s.price_cents, s.download_count,
-              COUNT(o.id) AS sales, COALESCE(SUM(o.amount_cents), 0) AS revenue
-       FROM skills s LEFT JOIN orders o ON o.skill_id = s.id
-       GROUP BY s.id ORDER BY revenue DESC, s.download_count DESC LIMIT 5`,
-    ),
-    db().prepare(
-      `SELECT o.id, o.email, o.amount_cents, o.currency, o.created_at, s.title AS skill_title
-       FROM orders o JOIN skills s ON s.id = o.skill_id ORDER BY o.created_at DESC LIMIT 6`,
-    ),
-    db().prepare(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published FROM skills`,
-    ),
-    db().prepare(`SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files FROM skill_versions WHERE status = 'ready'`),
-  ]);
+  const t = now();
+  const data = must(
+    await supabase().rpc("dashboard_stats", {
+      p_now: t,
+      p_since: t - 30 * DAY,
+      p_day_ms: DAY,
+    }),
+  ) as {
+    totals: Record<string, number>;
+    last30: Record<string, number>;
+    downloads30: number;
+    revenueSeries: { day: number; v: number }[];
+    downloadSeries: { day: number; v: number }[];
+    top: { id: string; title: string; slug: string; price_cents: number; download_count: number; sales: number; revenue: number }[];
+    recent: { id: string; email: string; amount_cents: number; currency: string; created_at: number; skill_title: string }[];
+    skills: Record<string, number>;
+    storage: Record<string, number>;
+  };
 
   const series = (rows: { day: number; v: number }[]) => {
-    const map = new Map(rows.map((r) => [r.day, r.v]));
-    const today = Math.floor(now() / DAY);
+    const map = new Map(rows.map((r) => [Number(r.day), Number(r.v)]));
+    const today = Math.floor(t / DAY);
     return Array.from({ length: 30 }, (_, i) => Number(map.get(today - 29 + i) ?? 0));
   };
 
-  type N = Record<string, number>;
   return {
-    totals: totals.results[0] as N,
-    last30: last30.results[0] as N,
-    downloads30: (dl30.results[0] as N).n,
-    revenueSeries: series(revenueSeries.results as { day: number; v: number }[]),
-    downloadSeries: series(downloadSeries.results as { day: number; v: number }[]),
-    top: top.results as { id: string; title: string; slug: string; price_cents: number; download_count: number; sales: number; revenue: number }[],
-    recent: recent.results as { id: string; email: string; amount_cents: number; currency: string; created_at: number; skill_title: string }[],
-    skills: skillCounts.results[0] as N,
-    storage: storage.results[0] as N,
+    totals: { orders: Number(data.totals?.orders ?? 0), revenue: Number(data.totals?.revenue ?? 0) },
+    last30: { orders: Number(data.last30?.orders ?? 0), revenue: Number(data.last30?.revenue ?? 0) },
+    downloads30: Number(data.downloads30 ?? 0),
+    revenueSeries: series(data.revenueSeries ?? []),
+    downloadSeries: series(data.downloadSeries ?? []),
+    top: (data.top ?? []).map((s) => ({
+      ...s,
+      price_cents: Number(s.price_cents ?? 0),
+      download_count: Number(s.download_count ?? 0),
+      sales: Number(s.sales ?? 0),
+      revenue: Number(s.revenue ?? 0),
+    })),
+    recent: (data.recent ?? []).map((o) => ({
+      ...o,
+      amount_cents: Number(o.amount_cents ?? 0),
+      created_at: Number(o.created_at ?? 0),
+    })),
+    skills: { total: Number(data.skills?.total ?? 0), published: Number(data.skills?.published ?? 0) },
+    storage: { bytes: Number(data.storage?.bytes ?? 0), files: Number(data.storage?.files ?? 0) },
   };
 }
 
@@ -440,43 +479,51 @@ const WINDOW = 15 * 60 * 1000;
 const MAX_FAILURES = 8;
 
 export async function loginBlocked(ip: string) {
-  const r = await db().prepare(`SELECT failures, window_start FROM login_attempts WHERE ip = ?`).bind(ip).first<{
-    failures: number;
-    window_start: number;
-  }>();
-  return Boolean(r && r.window_start > now() - WINDOW && r.failures >= MAX_FAILURES);
+  const r = maybe(
+    await supabase()
+      .from("login_attempts")
+      .select("failures, window_start")
+      .eq("ip", ip)
+      .maybeSingle<{ failures: number; window_start: number }>(),
+  );
+  return Boolean(r && Number(r.window_start) > now() - WINDOW && Number(r.failures) >= MAX_FAILURES);
 }
 
 export async function registerLoginFailure(ip: string) {
-  const t = now();
-  await db()
-    .prepare(
-      `INSERT INTO login_attempts (ip, failures, window_start) VALUES (?, 1, ?)
-       ON CONFLICT(ip) DO UPDATE SET
-         failures = CASE WHEN window_start < ? THEN 1 ELSE failures + 1 END,
-         window_start = CASE WHEN window_start < ? THEN ? ELSE window_start END`,
-    )
-    .bind(ip, t, t - WINDOW, t - WINDOW, t)
-    .run();
+  must(
+    await supabase().rpc("register_login_failure", {
+      p_ip: ip,
+      p_window_ms: WINDOW,
+      p_now: now(),
+    }),
+  );
 }
 
 export async function clearLoginFailures(ip: string) {
-  await db().prepare(`DELETE FROM login_attempts WHERE ip = ?`).bind(ip).run();
+  must(await supabase().from("login_attempts").delete().eq("ip", ip));
 }
-
 
 /* ───────────────────────────── Refunds & download limits ───────────────────────────── */
 
 /** Marks the order paid with this PaymentIntent as refunded. Returns the order, if any. */
 export async function refundOrderByPaymentIntent(paymentIntent: string) {
-  await db().prepare(`UPDATE orders SET status = 'refunded' WHERE payment_intent = ?`).bind(paymentIntent).run();
-  return db().prepare(`SELECT * FROM orders WHERE payment_intent = ?`).bind(paymentIntent).first<Order>();
+  const row = maybe(
+    await supabase()
+      .from("orders")
+      .update({ status: "refunded" })
+      .eq("payment_intent", paymentIntent)
+      .select("*")
+      .maybeSingle(),
+  );
+  return row ? toOrder(row) : null;
 }
 
 export async function downloadsLastDay(orderId: string) {
-  const r = await db()
-    .prepare(`SELECT COUNT(*) AS n FROM downloads WHERE order_id = ? AND created_at > ?`)
-    .bind(orderId, now() - DAY)
-    .first<{ n: number }>();
-  return r?.n ?? 0;
+  const { count, error } = await supabase()
+    .from("downloads")
+    .select("id", { count: "exact", head: true })
+    .eq("order_id", orderId)
+    .gt("created_at", now() - DAY);
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }

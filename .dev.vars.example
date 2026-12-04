@@ -1,5 +1,7 @@
 # Copy to .dev.vars for local development. In production set these with
 #   npx wrangler secret put <NAME>
+SUPABASE_URL="https://mroupdlwtsawvjtvjqam.supabase.co"
+SUPABASE_SERVICE_ROLE_KEY=""
 ADMIN_PASSWORD="choose-a-long-admin-password"
 SESSION_SECRET="64-random-hex-chars-generate-with-openssl-rand-hex-32"
 # Optional — paid skills need Stripe. Use sk_test_... locally.

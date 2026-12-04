@@ -3,6 +3,7 @@ import { legalIsPlaceholder } from "~/lib/site";
 import { emailEnabled } from "./email";
 import { turnstileSiteKey } from "./guard";
 import { stripeMode } from "./stripe";
+import { supabase, supabaseEnabled } from "./supabase";
 
 export type CheckState = "done" | "todo" | "warn" | "optional";
 export interface Check {
@@ -16,8 +17,21 @@ export interface Check {
 export async function launchChecklist(): Promise<Check[]> {
   const mode = stripeMode();
   const support = String(env.SUPPORT_EMAIL || "");
-  const published = await env.DB.prepare(`SELECT COUNT(*) AS n FROM skills WHERE status = 'published'`).first<{ n: number }>();
+  let publishedCount = 0;
+  if (supabaseEnabled()) {
+    const { count } = await supabase()
+      .from("skills")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "published");
+    publishedCount = count ?? 0;
+  }
   return [
+    {
+      label: "Supabase database",
+      state: supabaseEnabled() ? "done" : "todo",
+      detail: "Set SUPABASE_URL in wrangler.jsonc and SUPABASE_SERVICE_ROLE_KEY as a Worker secret.",
+      required: true,
+    },
     {
       label: "Strong studio password",
       state: (env.ADMIN_PASSWORD?.length ?? 0) >= 12 ? "done" : "warn",
@@ -60,7 +74,7 @@ export async function launchChecklist(): Promise<Check[]> {
     },
     {
       label: "At least one published skill",
-      state: published?.n ? "done" : "todo",
+      state: publishedCount > 0 ? "done" : "todo",
       detail: "Upload a skill file and set its status to Published.",
       required: true,
     },
