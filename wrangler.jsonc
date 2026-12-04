@@ -1,0 +1,44 @@
+/**
+ * Skillvault — Cloudflare Workers configuration.
+ * Before the first deploy, create the D1 database + R2 bucket and paste the
+ * database_id below (see README.md → "Deploy to Cloudflare").
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "skillvault",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "./workers/app.ts",
+	"observability": { "enabled": true },
+	// Daily cleanup of abandoned (half-finished) uploads
+	"triggers": { "crons": ["17 3 * * *"] },
+	"upload_source_maps": true,
+	"vars": {
+		// Hard ceiling for a single skill package (GB). R2 itself allows up to ~5 TB.
+		"MAX_UPLOAD_GB": "5",
+		// Where buyers can reach you. Shown on the legal pages and the purchases page.
+		"SUPPORT_EMAIL": "support@example.com",
+		// Optional: you get an email for every sale and every review waiting for approval.
+		"NOTIFY_EMAIL": "",
+		// Optional: Cloudflare Turnstile site key (public). Also set the TURNSTILE_SECRET_KEY secret.
+		"TURNSTILE_SITE_KEY": "",
+		// "true" once Stripe Tax is set up in your Stripe dashboard (VAT / sales tax).
+		"STRIPE_AUTOMATIC_TAX": "false",
+		// Downloads allowed per purchase per 24 h (stops a link being shared publicly).
+		"MAX_DOWNLOADS_PER_DAY": "20"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "skillvault-db",
+			"database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "BUCKET",
+			"bucket_name": "skillvault-files"
+		}
+	]
+}

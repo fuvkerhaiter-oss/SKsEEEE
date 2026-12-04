@@ -1,0 +1,38 @@
+{
+  "name": "skillvault",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "react-router build",
+    "dev": "react-router dev",
+    "typecheck": "wrangler types && react-router typegen && tsc -b",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "preview": "npm run build && vite preview",
+    "cf-typegen": "wrangler types",
+    "postinstall": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+  },
+  "dependencies": {
+    "client-zip": "^2.6.0",
+    "hono": "^4.13.23",
+    "isbot": "^5.1.36",
+    "lucide-react": "^1.87.0",
+    "marked": "^18.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.0",
+    "@react-router/dev": "^8.5.3",
+    "@tailwindcss/vite": "^4.2.2",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.2.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.3",
+    "wrangler": "^4.171.0"
+  }
+}

@@ -1,0 +1,161 @@
+import { env } from "cloudflare:workers";
+import { data, Link } from "react-router";
+import type { Route } from "./+types/legal";
+import { formatDate } from "~/lib/format";
+import { site } from "~/lib/site";
+
+/**
+ * Terms, Privacy and Refund pages. One module, mounted three times in routes.ts.
+ * These are starting templates written for a small digital-goods store; have them
+ * checked for your country before relying on them.
+ */
+
+const pages = {
+  terms: "Terms of sale",
+  privacy: "Privacy policy",
+  refunds: "Refund policy",
+} as const;
+type Page = keyof typeof pages;
+
+const pageFromUrl = (url: string) => new URL(url).pathname.replace("/", "") as Page;
+
+export async function loader({ request }: Route.LoaderArgs) {
+  const page = pageFromUrl(request.url);
+  if (!(page in pages)) throw data("Not found", { status: 404 });
+  return { page, support: String(env.SUPPORT_EMAIL || "") };
+}
+
+export const meta: Route.MetaFunction = ({ loaderData }) => [
+  { title: `${loaderData ? pages[loaderData.page] : "Legal"} · ${site.name}` },
+];
+
+export default function Legal({ loaderData }: Route.ComponentProps) {
+  const { page, support } = loaderData;
+  const s = site.legal;
+  const mail = <a href={`mailto:${support}`} className="text-link underline underline-offset-4">{support}</a>;
+  return (
+    <main className="wrap max-w-3xl pt-12 md:pt-16">
+      <nav aria-label="Legal pages" className="flex flex-wrap gap-x-5 gap-y-1 text-[0.95rem]">
+        {(Object.keys(pages) as Page[]).map((k) => (
+          <Link key={k} to={`/${k}`} aria-current={k === page ? "page" : undefined} className={k === page ? "font-semibold text-ink underline underline-offset-4" : "text-graphite hover:text-ink"}>
+            {pages[k]}
+          </Link>
+        ))}
+      </nav>
+      <h1 className="mt-6 text-5xl font-extrabold">{pages[page]}</h1>
+      <p className="mt-3 text-graphite">Last updated {formatDate(Date.parse(s.updated))}</p>
+
+      <article className="prose-skill mt-10">
+        {page === "terms" && (
+          <>
+            <p>
+              These terms apply when you download or buy a skill from {site.name}. The seller is {s.sellerName}, {s.address}, {s.country}. Contact: {mail}.
+            </p>
+            <h2>What you get</h2>
+            <p>
+              A skill is a digital package (a zip file) containing instructions, scripts and files for use with Claude by Anthropic. After paying you
+              receive a private download page. It always serves the newest version of the skill you bought.
+            </p>
+            <h2>Prices and payment</h2>
+            <p>
+              Prices are shown in {site.currency.toUpperCase()} and include any taxes shown at checkout. Payment is processed by Stripe; we never see or
+              store your card details.
+            </p>
+            <h2>Delivery</h2>
+            <p>
+              Delivery is immediate: the download is available as soon as Stripe confirms your payment. By buying, you ask us to deliver the digital
+              content right away. See the <Link to="/refunds">refund policy</Link> for what that means for withdrawal and refunds.
+            </p>
+            <h2>Licence</h2>
+            <ul>
+              <li>You may use a skill for yourself and inside your own organisation, including for commercial work.</li>
+              <li>You may change it for your own use.</li>
+              <li>You may not resell, share publicly or redistribute the skill or your download link, in original or changed form.</li>
+            </ul>
+            <p>To stop links being shared, each purchase allows a limited number of downloads per day.</p>
+            <h2>Reviews</h2>
+            <p>
+              Reviews must be honest and about the skill. We may hide reviews that are abusive, off-topic, contain links or personal data, or look
+              fake. Reviews of paid skills come only from verified buyers.
+            </p>
+            <h2>No guarantee of results</h2>
+            <p>
+              Skills guide an AI model whose output can vary. We describe each skill accurately, but we can't guarantee a specific result. Check the
+              output before you rely on it. Claude is a trademark of Anthropic, PBC; {site.name} isn't affiliated with Anthropic.
+            </p>
+            <h2>Liability</h2>
+            <p>
+              Nothing in these terms limits rights you have by law as a consumer. Otherwise, our total liability for a purchase is limited to the
+              amount you paid for it.
+            </p>
+            <h2>Changes</h2>
+            <p>We may update these terms. The version in force when you bought applies to that purchase.</p>
+          </>
+        )}
+
+        {page === "privacy" && (
+          <>
+            <p>
+              {s.sellerName} ({s.address}, {s.country}) runs {site.name} and is responsible for your personal data. Questions or requests: {mail}.
+            </p>
+            <h2>What we collect, and why</h2>
+            <ul>
+              <li>
+                <strong>Purchases:</strong> your email, the skill, the amount and Stripe's payment reference. Used to deliver the skill, resend your
+                links and handle refunds. Kept as long as we must keep sales records by law.
+              </li>
+              <li>
+                <strong>Reviews:</strong> the name you choose, your rating and text (public), and your email (never shown). Kept until you ask us to
+                delete it.
+              </li>
+              <li>
+                <strong>Downloads:</strong> date, skill and the country your connection comes from. Used for download limits and statistics.
+              </li>
+              <li>
+                <strong>Security:</strong> your IP address, briefly, to limit repeated sign-in, review and checkout attempts.
+              </li>
+            </ul>
+            <h2>Who processes it</h2>
+            <ul>
+              <li>Stripe (payments): stripe.com/privacy</li>
+              <li>Cloudflare (hosting, storage, spam protection): cloudflare.com/privacypolicy</li>
+              <li>Resend (sending emails): resend.com/legal/privacy-policy</li>
+            </ul>
+            <h2>Cookies</h2>
+            <p>
+              The store sets no tracking or advertising cookies. Stripe sets cookies on its own checkout page to prevent fraud. The creator studio
+              uses one sign-in cookie.
+            </p>
+            <h2>Your rights</h2>
+            <p>
+              You can ask to see, correct or delete your data, or object to how we use it, by emailing {mail}. You can also complain to your data
+              protection authority.
+            </p>
+          </>
+        )}
+
+        {page === "refunds" && (
+          <>
+            <h2>Our promise</h2>
+            <p>
+              If a paid skill doesn't work as described and we can't fix it, email {mail} within 14 days of buying and we'll refund you in full.
+              Include your order number from the download page.
+            </p>
+            <h2>Withdrawal right for digital content</h2>
+            <p>
+              Skills are digital content delivered immediately. At checkout you ask for immediate delivery and confirm that you lose the statutory
+              withdrawal right once the download starts. If you haven't downloaded the skill yet, you can still cancel within 14 days for a full
+              refund.
+            </p>
+            <h2>How refunds work</h2>
+            <ul>
+              <li>Refunds go back to the original payment method through Stripe, usually within 5–10 business days.</li>
+              <li>A refunded purchase's download link stops working.</li>
+              <li>Free skills don't involve payment, so there's nothing to refund.</li>
+            </ul>
+          </>
+        )}
+      </article>
+    </main>
+  );
+}
