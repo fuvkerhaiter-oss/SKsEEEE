@@ -23,6 +23,7 @@ export default [
       route("skills/new", "routes/admin/skill-new.ts"),
       route("skills/:id", "routes/admin/skill-edit.tsx"),
       route("orders", "routes/admin/orders.tsx"),
+      route("trace", "routes/admin/trace.tsx"),
       route("reviews", "routes/admin/reviews.tsx"),
       route("visitors", "routes/admin/visitors.tsx"),
       route("visitors/:id", "routes/admin/visitor-journey.ts"),

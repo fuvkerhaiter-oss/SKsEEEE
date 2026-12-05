@@ -66,13 +66,26 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
               Delivery is immediate: the download is available as soon as Stripe confirms your payment. By buying, you ask us to deliver the digital
               content right away. See the <Link to="/refunds">refund policy</Link> for what that means for withdrawal and refunds.
             </p>
-            <h2>Licence</h2>
+            <h2>Licence: one person</h2>
+            <p>Each purchase is a personal, non-transferable licence for one person, the buyer.</p>
             <ul>
-              <li>You may use a skill for yourself and inside your own organisation, including for commercial work.</li>
+              <li>You may use the skill for your own work, including commercial work, on your own devices and accounts.</li>
               <li>You may change it for your own use.</li>
-              <li>You may not resell, share publicly or redistribute the skill or your download link, in original or changed form.</li>
+              <li>
+                You may not share, give, resell, upload or publish the skill, any part of it or your download link, in original or changed form,
+                and you may not let other people use your copy. A team needs one licence per person.
+              </li>
             </ul>
-            <p>To stop links being shared, each purchase allows a limited number of downloads per day.</p>
+            <h2>How we protect skills</h2>
+            <ul>
+              <li>Every paid download is marked with your licence ID and email, in visible and hidden places. Removing these marks is a breach of this licence.</li>
+              <li>Downloading on a new browser needs a one-time code sent to your purchase email.</li>
+              <li>Each version can be downloaded a limited number of times, and there's a daily limit. Ask us if you need more.</li>
+            </ul>
+            <p>
+              If a copy of a skill is found outside your licence, we may switch off downloads and updates for that purchase without a refund, and
+              take further action where the law allows.
+            </p>
             <h2>Reviews</h2>
             <p>
               Reviews must be honest and about the skill. We may hide reviews that are abusive, off-topic, contain links or personal data, or look
@@ -109,7 +122,9 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
                 delete it.
               </li>
               <li>
-                <strong>Downloads:</strong> date, skill and the country your connection comes from. Used for download limits and statistics.
+                <strong>Downloads:</strong> date, skill version, your IP address and the country your connection comes from. Used for download
+                limits, statistics and to detect shared download links. Your licence ID and email are written into the files you download, so a
+                leaked copy can be traced to its purchase.
               </li>
               <li>
                 <strong>Security:</strong> your IP address, briefly, to limit repeated sign-in, review and checkout attempts.

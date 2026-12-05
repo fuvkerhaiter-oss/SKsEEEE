@@ -248,7 +248,7 @@ function dosDateTime(ms: number) {
 
 async function inflate(data: Uint8Array, method: number) {
   if (method === 0) return data;
-  const out = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const out = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
@@ -324,6 +324,7 @@ export async function planWatermarkedZip(
 
   // Licence file next to SKILL.md
   const skillMd = entries.filter((e) => /(^|\/)skill\.md$/i.test(e.name)).sort((a, b) => a.name.length - b.name.length)[0];
+  // Always "/" for the added file: unzip tools only convert "\" for entries made on Windows.
   const root = skillMd ? skillMd.name.slice(0, skillMd.name.length - "SKILL.md".length) : "";
   const lic = extras.license(root);
   const names = new Set(entries.map((e) => e.name.toLowerCase()));
