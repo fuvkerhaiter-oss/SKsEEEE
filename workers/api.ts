@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
+import { trackEngagement, trackEvent, trackPageview } from "../app/.server/analytics";
 import { isAdmin } from "../app/.server/auth";
 import * as db from "../app/.server/db";
 import {
@@ -44,6 +45,41 @@ const downloadName = (slug: string, version: string, fileName: string) => {
 const attachment = (fileName: string) =>
   `attachment; filename="${fileName.replace(/[^\x20-\x7e]|"/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 
+/* ───────────── Visitor analytics (cookieless, see app/.server/analytics.ts) ───────────── */
+
+api.post("/t/pv", async (c) => {
+  const text = await c.req.text();
+  if (text.length > 4000) return c.body(null, 204);
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return c.body(null, 204);
+  }
+  if (typeof body.path !== "string" || !body.path.startsWith("/")) return c.body(null, 204);
+  const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string).slice(0, 500) : "");
+  const pv = await trackPageview(c.req.raw, {
+    path: body.path,
+    title: str("title"),
+    referrer: str("referrer"),
+    utm_source: str("utm_source"),
+    utm_medium: str("utm_medium"),
+    utm_campaign: str("utm_campaign"),
+    screen: str("screen"),
+    language: str("language"),
+  });
+  return pv ? c.json({ pv }) : c.body(null, 204);
+});
+
+api.post("/t/eng", async (c) => {
+  const text = await c.req.text();
+  try {
+    const { pv, ms } = JSON.parse(text.slice(0, 500)) as { pv?: string; ms?: number };
+    if (pv) c.executionCtx.waitUntil(trackEngagement(pv, Number(ms)));
+  } catch {}
+  return c.body(null, 204);
+});
+
 /* ───────────── Public: downloads ───────────── */
 
 api.on(["GET", "HEAD"], "/download/free/:slug", async (c) => {
@@ -52,9 +88,10 @@ api.on(["GET", "HEAD"], "/download/free/:slug", async (c) => {
     return c.json({ error: "Not found" }, 404);
   const v = await db.getVersion(skill.current_version_id);
   if (!v || v.status !== "ready") return c.json({ error: "Not found" }, 404);
-  return streamObject(c.req.raw, v.file_key, downloadName(skill.slug, v.version, v.file_name), () =>
-    c.executionCtx.waitUntil(db.recordDownload(skill.id, null, country(c.req.raw))),
-  );
+  return streamObject(c.req.raw, v.file_key, downloadName(skill.slug, v.version, v.file_name), () => {
+    c.executionCtx.waitUntil(db.recordDownload(skill.id, null, country(c.req.raw)));
+    c.executionCtx.waitUntil(trackEvent(c.req.raw, "free_download", { label: skill.title, ref: skill.slug }));
+  });
 });
 
 /**
@@ -136,6 +173,7 @@ api.on(["GET", "HEAD"], "/download/:token", async (c) => {
     c.executionCtx.waitUntil(
       (async () => {
         await db.recordDownload(skill.id, order.id, country(req));
+        await trackEvent(req, "download", { label: skill.title, ref: skill.slug, email: order.email });
         const { distinctIps, newIp } = await logDownload(order, v.id, clientIp(req), country(req));
         if (newIp && distinctIps === shareAlertIps())
           await notifyOwner(`Possible shared link: ${skill.title}`, [

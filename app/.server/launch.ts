@@ -3,6 +3,7 @@ import { legalIsPlaceholder } from "~/lib/site";
 import { emailEnabled } from "./email";
 import { turnstileSiteKey } from "./guard";
 import { stripeMode } from "./stripe";
+import { analyticsReady } from "./analytics";
 import { supabase, supabaseEnabled } from "./supabase";
 
 export type CheckState = "done" | "todo" | "warn" | "optional";
@@ -77,6 +78,12 @@ export async function launchChecklist(): Promise<Check[]> {
       state: publishedCount > 0 ? "done" : "todo",
       detail: "Upload a skill file and set its status to Published.",
       required: true,
+    },
+    {
+      label: "Visitor statistics",
+      state: (await analyticsReady()) ? "done" : "optional",
+      detail: "Run supabase/migrations/20261205_visitor_analytics.sql in the Supabase SQL Editor to see who visits on the Visitors page.",
+      required: false,
     },
     {
       label: "Spam protection for reviews",

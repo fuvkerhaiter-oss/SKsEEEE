@@ -9,6 +9,8 @@ import { allow, isHoneypotFilled, turnstileSiteKey, verifyHuman } from "~/.serve
 import { notifyOwner } from "~/.server/email";
 import { publishedReviews, ratingDistribution, readReviewForm, savePublicReview } from "~/.server/reviews";
 import { clientIp } from "~/.server/util";
+import { trackEvent } from "~/.server/analytics";
+import { waitUntil } from "cloudflare:workers";
 import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Reviews";
 import { FileTree } from "~/components/FileTree";
 import { coverUrl, FolderBackground } from "~/components/SkillFolder";
@@ -65,6 +67,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     if (!(await verifyHuman(form, request))) return { reviewErrors: { form: "Please complete the check above, then post again." } };
     if (!(await allow(`review:${ip}`, 5, 3_600_000))) return { reviewErrors: { form: "You've posted several reviews in a short time. Try again in an hour." } };
     await savePublicReview({ skillId: skill.id, email, name, rating, body });
+    waitUntil(trackEvent(request, "review", { label: skill.title, ref: skill.slug, value: rating }));
     await notifyOwner(`Review waiting for approval: ${skill.title}`, [`${name} rated ${skill.title} ${rating}/5.`, body || "(no text)", `Approve it in the studio: ${new URL(request.url).origin}/admin/reviews`]);
     return { reviewSaved: "pending" as const };
   }
@@ -76,7 +79,9 @@ export async function action({ params, request }: Route.ActionArgs) {
   const email = String(form.get("email") ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "That email address doesn't look right. Check it, or leave it empty." };
   try {
-    return redirect(await createCheckoutSession(skill, new URL(request.url).origin, email || undefined));
+    const checkoutUrl = await createCheckoutSession(skill, new URL(request.url).origin, email || undefined);
+    waitUntil(trackEvent(request, "checkout", { label: skill.title, ref: skill.slug, value: skill.price_cents }));
+    return redirect(checkoutUrl);
   } catch (e) {
     console.error(e);
     return { error: "Checkout couldn't start. Try again in a minute." };

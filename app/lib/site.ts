@@ -15,7 +15,7 @@ export const site = {
     address: "Your street, postcode, city",
     country: "Your country",
     /** Date the legal texts were last changed (YYYY-MM-DD). */
-    updated: "2026-12-04",
+    updated: "2026-12-05",
   },
 } as const;
 

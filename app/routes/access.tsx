@@ -17,6 +17,8 @@ import { sendDownloadCode } from "~/.server/email";
 import { allow } from "~/.server/guard";
 import { clientIp } from "~/.server/util";
 import { readReviewForm, reviewForOrder, saveBuyerReview } from "~/.server/reviews";
+import { trackEvent } from "~/.server/analytics";
+import { waitUntil } from "cloudflare:workers";
 import { ReviewForm } from "~/components/Reviews";
 import { FolderBackground } from "~/components/SkillFolder";
 import { folderStyle } from "~/lib/accents";
@@ -79,6 +81,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   if (!(await allow(`order-review:${order.id}`, 10, 3_600_000)))
     return { reviewErrors: { form: "You've updated this review many times. Try again in an hour." } };
   await saveBuyerReview({ orderId: order.id, skillId: order.skill_id, email: order.email, name, rating, body });
+  waitUntil(trackEvent(request, "review", { label: "Buyer review", ref: order.skill_id, value: rating, email: order.email }));
   return { reviewSaved: "published" as const };
 }
 

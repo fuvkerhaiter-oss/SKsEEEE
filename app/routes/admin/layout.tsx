@@ -1,5 +1,5 @@
 import { Form, Link, NavLink, Outlet } from "react-router";
-import { ExternalLink, FolderOpen, LayoutGrid, LogOut, MessageSquareText, Receipt } from "lucide-react";
+import { Activity, ExternalLink, FolderOpen, LayoutGrid, LogOut, MessageSquareText, Receipt } from "lucide-react";
 import type { Route } from "./+types/layout";
 import { requireAdmin } from "~/.server/auth";
 import { pendingCount } from "~/.server/reviews";
@@ -18,6 +18,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 const nav = [
   { to: "/admin", label: "Overview", icon: LayoutGrid, end: true },
+  { to: "/admin/visitors", label: "Visitors", icon: Activity, end: false },
   { to: "/admin/skills", label: "Skills", icon: FolderOpen, end: false },
   { to: "/admin/orders", label: "Orders", icon: Receipt, end: false },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquareText, end: false },

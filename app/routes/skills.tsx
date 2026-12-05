@@ -2,6 +2,8 @@ import { Form, Link, useNavigation, useSearchParams } from "react-router";
 import { Search } from "lucide-react";
 import type { Route } from "./+types/skills";
 import * as db from "~/.server/db";
+import { trackEvent } from "~/.server/analytics";
+import { waitUntil } from "cloudflare:workers";
 import { SkillFolder } from "~/components/SkillFolder";
 import { cn } from "~/lib/format";
 import { site } from "~/lib/site";
@@ -17,6 +19,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const category = url.searchParams.get("category") || undefined;
   const price = url.searchParams.get("price") || undefined;
   const [skills, categories] = await Promise.all([db.listPublishedSkills({ q, category, price }), db.listCategories()]);
+  if (q) waitUntil(trackEvent(request, "search", { label: q, value: skills.length }));
   return { skills, categories };
 }
 

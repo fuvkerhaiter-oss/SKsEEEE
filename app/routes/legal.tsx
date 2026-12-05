@@ -114,6 +114,14 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
               <li>
                 <strong>Security:</strong> your IP address, briefly, to limit repeated sign-in, review and checkout attempts.
               </li>
+              <li>
+                <strong>Visits (analytics):</strong> the pages you view and for how long, the site that sent you, your approximate
+                location (city level, from your connection), your device type, browser and operating system, and actions such as
+                searches, downloads and purchases. We use this to understand which skills interest people and to improve the store
+                (our legitimate interest). We don't use cookies for this and we don't store your IP address: a visit is grouped with
+                a one-way code made from your connection and browser that changes every month. If you buy, the visit is linked to
+                your order. Your browser's Global Privacy Control or Do Not Track setting turns this off. Kept for 13 months.
+              </li>
             </ul>
             <h2>Who processes it</h2>
             <ul>
@@ -123,8 +131,9 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
             </ul>
             <h2>Cookies</h2>
             <p>
-              The store sets no tracking or advertising cookies. Stripe sets cookies on its own checkout page to prevent fraud. The creator studio
-              uses one sign-in cookie.
+              The store sets no tracking or advertising cookies, and visitor statistics work without cookies. Your download page sets one
+              cookie to remember a browser you've confirmed with an email code. Stripe sets cookies on its own checkout page to prevent fraud.
+              The creator studio uses one sign-in cookie.
             </p>
             <h2>Your rights</h2>
             <p>
