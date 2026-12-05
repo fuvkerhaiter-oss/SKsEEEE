@@ -18,9 +18,9 @@
 		// Hard ceiling for a single skill package (GB). R2 itself allows up to ~5 TB.
 		"MAX_UPLOAD_GB": "5",
 		// Where buyers can reach you. Shown on the legal pages and the purchases page.
-		"SUPPORT_EMAIL": "support@example.com",
+		"SUPPORT_EMAIL": "support@taskitser.com",
 		// Optional: you get an email for every sale and every review waiting for approval.
-		"NOTIFY_EMAIL": "",
+		"NOTIFY_EMAIL": "support@taskitser.com",
 		// Optional: Cloudflare Turnstile site key (public). Also set the TURNSTILE_SECRET_KEY secret.
 		"TURNSTILE_SITE_KEY": "",
 		// "true" once Stripe Tax is set up in your Stripe dashboard (VAT / sales tax).

@@ -11,9 +11,9 @@ export const site = {
    * law require a real seller name and address. Replace every "Your …" value.
    */
   legal: {
-    sellerName: "Your Name or Company Ltd",
-    address: "Your street, postcode, city",
-    country: "Your country",
+    sellerName: "Hamed Dhieb",
+    address: "Via Pollari 82, Palermo",
+    country: "Italy",
     /** Date the legal texts were last changed (YYYY-MM-DD). */
     updated: "2026-12-05",
   },
