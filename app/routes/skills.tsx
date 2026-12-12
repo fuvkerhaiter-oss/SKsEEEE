@@ -5,6 +5,8 @@ import * as db from "~/.server/db";
 import { trackEvent } from "~/.server/analytics";
 import { waitUntil } from "cloudflare:workers";
 import { SkillFolder } from "~/components/SkillFolder";
+import { AdSlot, CarbonAd } from "~/components/Ads";
+import { Fragment } from "react";
 import { cn } from "~/lib/format";
 import { site } from "~/lib/site";
 
@@ -102,10 +104,15 @@ export default function Skills({ loaderData }: Route.ComponentProps) {
       )}
 
       <div aria-busy={loading} className={cn("mt-12 grid gap-x-6 gap-y-10 transition-opacity sm:grid-cols-2 lg:grid-cols-3", loading && "opacity-60")}>
-        {skills.map((s) => (
-          <SkillFolder key={s.id} skill={s} />
+        {skills.map((s, i) => (
+          <Fragment key={s.id}>
+            <SkillFolder skill={s} />
+            {/* In-feed ad after the 6th skill, then every 12 */}
+            {(i === 5 || (i > 5 && (i - 5) % 12 === 0)) && i < skills.length - 1 && <AdSlot placement="feed" className="col-span-full" />}
+          </Fragment>
         ))}
       </div>
+      <CarbonAd className="mt-14 max-w-md" />
       {skills.length === 0 && (
         <div className="panel mt-4 px-6 py-16 text-center">
           <p className="text-xl font-semibold">No skills match these filters.</p>

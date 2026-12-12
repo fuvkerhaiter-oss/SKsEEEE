@@ -6,6 +6,7 @@ import { FileTree } from "~/components/FileTree";
 import { FolderBackground, SkillFolder } from "~/components/SkillFolder";
 import { folderStyle } from "~/lib/accents";
 import { cn, formatPrice } from "~/lib/format";
+import { AdSlot } from "~/components/Ads";
 
 export async function loader() {
   const [skills, stats] = await Promise.all([db.listPublishedSkills({ limit: 9 }), db.publicStats()]);
@@ -20,6 +21,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     <main>
       <Hero skills={skills} stats={stats} />
       <Catalog skills={skills} />
+      <AdSlot placement="inline" className="wrap py-10" />
       <Anatomy />
       <How />
       <Questions />

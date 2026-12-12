@@ -12,6 +12,7 @@ import { clientIp } from "~/.server/util";
 import { trackEvent } from "~/.server/analytics";
 import { waitUntil } from "cloudflare:workers";
 import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Reviews";
+import { AdSlot, CarbonAd } from "~/components/Ads";
 import { FileTree } from "~/components/FileTree";
 import { coverUrl, FolderBackground } from "~/components/SkillFolder";
 import { YouTubePreview } from "~/components/YouTubePreview";
@@ -236,6 +237,8 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
             </div>
           </section>
 
+          <AdSlot placement="inline" className="mt-16" />
+
           {versions.length > 0 && (
             <section className="mt-16" aria-labelledby="history">
               <h2 id="history" className="text-3xl font-bold">Version history</h2>
@@ -339,6 +342,9 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
           <p className="mt-4 px-1 text-sm leading-relaxed text-graphite">
             Works in Claude.ai, Claude Desktop and Claude Code. {free ? "" : "Your download link never expires and always serves the newest version."}
           </p>
+          <CarbonAd className="mt-6" />
+          {/* Display ads only beside free skills, so they never compete with a purchase */}
+          {free && <AdSlot placement="sidebar" className="mt-6" />}
         </aside>
       </div>
     </main>

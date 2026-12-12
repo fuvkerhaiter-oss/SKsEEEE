@@ -340,4 +340,14 @@ details[open]::details-content { block-size: auto; }
   /* Header gains its edge once the page scrolls */
   .site-header { transition: background-color 250ms ease, border-color 250ms ease, box-shadow 250ms ease; }
   .site-header[data-scrolled="true"] { box-shadow: 0 6px 18px -12px rgba(27, 31, 59, 0.35); }
+
+  /* Ads: labelled, boxed off from the catalog, space reserved so the page doesn't jump */
+  .ad-label { margin-bottom: 0.4rem; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-graphite); }
+  .ad-placeholder { display: grid; place-items: center; border: 1px dashed var(--color-rule-strong); border-radius: 0.75rem; background: var(--color-paper); color: var(--color-graphite); font-size: 0.85rem; }
+  .carbon-slot:empty { display: none; }
+  #carbonads { display: block; overflow: hidden; border: 1px solid var(--color-rule); border-radius: 0.75rem; background: var(--color-paper); padding: 0.9rem; font-size: 0.88rem; line-height: 1.45; }
+  #carbonads .carbon-wrap { display: flex; gap: 0.9rem; }
+  #carbonads .carbon-img img { display: block; border-radius: 0.4rem; }
+  #carbonads .carbon-text { color: var(--color-ink); }
+  #carbonads .carbon-poweredby { display: block; margin-top: 0.5rem; font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-graphite); }
 }

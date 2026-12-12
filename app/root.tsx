@@ -3,6 +3,8 @@ import { isRouteErrorResponse, Link, Links, Meta, Outlet, Scripts, ScrollRestora
 import { NonceContext } from "./lib/nonce";
 import type { Route } from "./+types/root";
 import { site } from "./lib/site";
+import { adsConfig } from "./.server/ads";
+import { AdSenseHead } from "./components/Ads";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
@@ -14,6 +16,13 @@ export const links: Route.LinksFunction = () => [
     href: "https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500..800&family=Funnel+Sans:ital,wght@0,400..700;1,400&display=swap",
   },
 ];
+
+export function loader() {
+  return { ads: adsConfig() };
+}
+
+/** Ad settings only change on deploy, so skip refetching them on every navigation. */
+export const shouldRevalidate = () => false;
 
 export const meta: Route.MetaFunction = () => [
   { title: `${site.name} · ${site.tagline}` },
@@ -30,6 +39,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />
+        <AdSenseHead />
       </head>
       <body>
         {children}

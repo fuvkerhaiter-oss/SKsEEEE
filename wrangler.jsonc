@@ -33,7 +33,21 @@
 		// You get an email when one purchase has been downloaded from this many different IP addresses.
 		"SHARE_ALERT_IPS": "4",
 		// Optional: your YouTube channel URL, @handle, or UC... channel ID for quick video picking in the studio.
-		"YOUTUBE_CHANNEL": ""
+		"YOUTUBE_CHANNEL": "",
+		// ── Ads (all optional; ads stay off until ADSENSE_CLIENT or CARBON_SERVE is set) ──
+		// Google AdSense publisher id, e.g. "ca-pub-1234567890123456". Also serves /ads.txt.
+		"ADSENSE_CLIENT": "",
+		// AdSense ad-unit ids (numbers). Leave empty to let Auto ads place ads instead.
+		"ADSENSE_SLOT_FEED": "",
+		"ADSENSE_SLOT_INLINE": "",
+		"ADSENSE_SLOT_SIDEBAR": "",
+		// Carbon Ads (carbonads.net), e.g. serve "CEAI6KJL", placement "skillvaultcom".
+		"CARBON_SERVE": "",
+		"CARBON_PLACEMENT": "",
+		// Extra ads.txt lines for other ad networks, separated by "|".
+		"ADS_TXT_EXTRA": "",
+		// "true" shows grey boxes where ads go, to check the layout before approval.
+		"ADS_PREVIEW": "false"
 	},
 	"r2_buckets": [
 		{

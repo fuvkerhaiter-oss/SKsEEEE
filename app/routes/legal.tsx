@@ -3,6 +3,7 @@ import { data, Link } from "react-router";
 import type { Route } from "./+types/legal";
 import { formatDate } from "~/lib/format";
 import { site } from "~/lib/site";
+import { adNetworksOn } from "~/.server/ads";
 
 /**
  * Terms, Privacy and Refund pages. One module, mounted three times in routes.ts.
@@ -22,7 +23,7 @@ const pageFromUrl = (url: string) => new URL(url).pathname.replace("/", "") as P
 export async function loader({ request }: Route.LoaderArgs) {
   const page = pageFromUrl(request.url);
   if (!(page in pages)) throw data("Not found", { status: 404 });
-  return { page, support: String(env.SUPPORT_EMAIL || "") };
+  return { page, support: String(env.SUPPORT_EMAIL || ""), ads: adNetworksOn() };
 }
 
 export const meta: Route.MetaFunction = ({ loaderData }) => [
@@ -30,7 +31,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => [
 ];
 
 export default function Legal({ loaderData }: Route.ComponentProps) {
-  const { page, support } = loaderData;
+  const { page, support, ads } = loaderData;
   const s = site.legal;
   const mail = <a href={`mailto:${support}`} className="text-link underline underline-offset-4">{support}</a>;
   return (
@@ -143,10 +144,21 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
               <li>Stripe (payments): stripe.com/privacy</li>
               <li>Cloudflare (hosting, storage, spam protection): cloudflare.com/privacypolicy</li>
               <li>Resend (sending emails): resend.com/legal/privacy-policy</li>
+              {ads.adsense && <li>Google AdSense (advertising): policies.google.com/technologies/partner-sites</li>}
+              {ads.carbon && <li>Carbon Ads by BuySellAds (advertising): buysellads.com/privacy</li>}
             </ul>
             <h2>Cookies</h2>
+            {(ads.adsense || ads.carbon) && (
+              <p>
+                <strong>Advertising:</strong> the catalog, skill and home pages show ads, which pay for the free skills. Ads never appear in the
+                studio, on download pages or after checkout.{" "}
+                {ads.adsense &&
+                  "Google and its partners may set cookies or use similar technology to show ads and measure them, and personalise ads only with your consent, which you give or refuse in the message shown on your first visit and can change at any time. Manage Google ad personalisation at adssettings.google.com. "}
+                {ads.carbon && "Carbon Ads shows one ad based on the page you're reading and doesn't use tracking cookies."}
+              </p>
+            )}
             <p>
-              The store sets no tracking or advertising cookies, and visitor statistics work without cookies. Your download page sets one
+              {ads.adsense ? "Apart from advertising, the store sets no tracking cookies," : "The store sets no tracking or advertising cookies,"} and visitor statistics work without cookies. Your download page sets one
               cookie to remember a browser you've confirmed with an email code. Stripe sets cookies on its own checkout page to prevent fraud.
               The creator studio uses one sign-in cookie.
             </p>

@@ -3,6 +3,7 @@ import { ServerRouter } from "react-router";
 import { isbot } from "isbot";
 import { renderToReadableStream } from "react-dom/server";
 import { NonceContext } from "./lib/nonce";
+import { adNetworksOn } from "./.server/ads";
 
 export const streamTimeout = 5_000;
 
@@ -12,14 +13,17 @@ export const streamTimeout = 5_000;
  * Vite's dev tooling keeps working locally.
  */
 function contentSecurityPolicy(nonce: string) {
+  // Ad networks serve images, frames and beacons from many rotating hosts (Google's own CSP advice).
+  const { adsense, carbon } = adNetworksOn();
+  const ad = adsense || carbon ? " https:" : "";
   return [
     "default-src 'self'",
     `script-src 'nonce-${nonce}' 'strict-dynamic' 'self' https://challenges.cloudflare.com`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://i.ytimg.com",
-    "connect-src 'self'",
-    "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://www.youtube.com",
+    `img-src 'self' data: blob: https://i.ytimg.com${ad}`,
+    `connect-src 'self'${ad}`,
+    `frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://www.youtube.com${ad}`,
     "form-action 'self' https://checkout.stripe.com",
     "frame-ancestors 'none'",
     "base-uri 'self'",
