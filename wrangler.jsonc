@@ -47,7 +47,7 @@
 		// Extra ads.txt lines for other ad networks, separated by "|".
 		"ADS_TXT_EXTRA": "",
 		// "true" shows grey boxes where ads go, to check the layout before approval.
-		"ADS_PREVIEW": "false"
+		"ADS_PREVIEW": "true"
 	},
 	"r2_buckets": [
 		{
