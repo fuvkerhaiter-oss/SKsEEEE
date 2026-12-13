@@ -36,18 +36,18 @@
 		"YOUTUBE_CHANNEL": "",
 		// ── Ads (all optional; ads stay off until ADSENSE_CLIENT or CARBON_SERVE is set) ──
 		// Google AdSense publisher id, e.g. "ca-pub-1234567890123456". Also serves /ads.txt.
-		"ADSENSE_CLIENT": "",
+		"ADSENSE_CLIENT": "ca-pub-5684211456985853",
 		// AdSense ad-unit ids (numbers). Leave empty to let Auto ads place ads instead.
-		"ADSENSE_SLOT_FEED": "",
-		"ADSENSE_SLOT_INLINE": "",
-		"ADSENSE_SLOT_SIDEBAR": "",
+		"ADSENSE_SLOT_FEED": "5348666610",
+		"ADSENSE_SLOT_INLINE": "5348666610",
+		"ADSENSE_SLOT_SIDEBAR": "6205276571",
 		// Carbon Ads (carbonads.net), e.g. serve "CEAI6KJL", placement "skillvaultcom".
 		"CARBON_SERVE": "",
 		"CARBON_PLACEMENT": "",
 		// Extra ads.txt lines for other ad networks, separated by "|".
 		"ADS_TXT_EXTRA": "",
 		// "true" shows grey boxes where ads go, to check the layout before approval.
-		"ADS_PREVIEW": "true"
+		"ADS_PREVIEW": "false"
 	},
 	"r2_buckets": [
 		{
