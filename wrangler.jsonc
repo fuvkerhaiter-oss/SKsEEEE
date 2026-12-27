@@ -1,5 +1,5 @@
 /**
- * Skillvault — Cloudflare Workers configuration.
+ * Taskitser — Cloudflare Workers configuration.
  * Uses Supabase (Postgres) for database and Cloudflare R2 for skill package storage.
  */
 {
@@ -32,8 +32,10 @@
 		"MAX_DOWNLOADS_PER_VERSION": "5",
 		// You get an email when one purchase has been downloaded from this many different IP addresses.
 		"SHARE_ALERT_IPS": "4",
-		// Optional: your YouTube channel URL, @handle, or UC... channel ID for quick video picking in the studio.
-		"YOUTUBE_CHANNEL": "",
+		// Your YouTube channel (URL, @handle or UC... id). While this is set, visitors must subscribe, send a
+		// screenshot and be approved by you (studio: Subscribers) before they can download or buy.
+		// Empty = the entry is off and the store is open to everyone. Also used to pick videos in the studio.
+		"YOUTUBE_CHANNEL": "https://www.youtube.com/@Odecys",
 		// ── Ads (all optional; ads stay off until ADSENSE_CLIENT or CARBON_SERVE is set) ──
 		// Google AdSense publisher id, e.g. "ca-pub-1234567890123456". Also serves /ads.txt.
 		"ADSENSE_CLIENT": "ca-pub-5684211456985853",
@@ -41,7 +43,7 @@
 		"ADSENSE_SLOT_FEED": "5348666610",
 		"ADSENSE_SLOT_INLINE": "5348666610",
 		"ADSENSE_SLOT_SIDEBAR": "6205276571",
-		// Carbon Ads (carbonads.net), e.g. serve "CEAI6KJL", placement "skillvaultcom".
+		// Carbon Ads (carbonads.net), e.g. serve "CEAI6KJL", placement "taskitsercom".
 		"CARBON_SERVE": "",
 		"CARBON_PLACEMENT": "",
 		// Extra ads.txt lines for other ad networks, separated by "|".
@@ -52,6 +54,7 @@
 	"r2_buckets": [
 		{
 			"binding": "BUCKET",
+			// Keeps its original name: renaming the bucket would disconnect every uploaded skill file.
 			"bucket_name": "skillvault-files"
 		}
 	]

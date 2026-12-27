@@ -21,6 +21,7 @@ export type FolderSkill = {
   size: number | null;
   rating_avg?: number;
   rating_count?: number;
+  status?: string;
 };
 
 export const coverUrl = (key: string) => `/api/media/${key}`;
@@ -126,9 +127,10 @@ export function SkillFolder({
           {skill.tagline && <p className="mt-2 line-clamp-3 text-[0.97rem] leading-snug">{skill.tagline}</p>}
           <div className={cn("flex items-end justify-between gap-4 pt-6", !hasImage && "mt-auto")}>
             <span>
-              <span className="block font-display text-2xl font-bold">{formatPrice(skill.price_cents)}</span>
+              <span className="block font-display text-2xl font-bold">{skill.status === "coming_soon" ? "Coming soon" : formatPrice(skill.price_cents)}</span>
               <RatingBadge avg={skill.rating_avg ?? 0} count={skill.rating_count ?? 0} />
             </span>
+            {skill.status === "coming_soon" && !hasVideo && <span className="text-[0.95rem] font-semibold underline underline-offset-4">Add to wishlist</span>}
             {(hasVideo || skill.version) && (
               <span className="text-right text-sm leading-tight">
                 {hasVideo && (
@@ -166,6 +168,22 @@ export function SkillFolder({
     >
       {body}
     </Link>
+  );
+}
+
+/** Skills announced before they're ready. Renders nothing when there are none. */
+export function ComingSoon({ skills, className }: { skills: (FolderSkill & { id: string })[]; className?: string }) {
+  if (!skills.length) return null;
+  return (
+    <section id="coming-soon" aria-labelledby="coming-soon-title" className={cn("scroll-mt-24", className)}>
+      <h2 id="coming-soon-title" className="text-4xl font-bold md:text-5xl">Coming soon</h2>
+      <p className="mt-3 max-w-xl text-lg text-graphite">Put one on your wishlist and we'll email you the day it's out.</p>
+      <div className="mt-10 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+        {skills.map((s) => (
+          <SkillFolder key={s.id} skill={s} />
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -13,7 +13,7 @@ export type AdsConfig = {
 };
 
 /** Pages that never show ads: the studio and the buyer's purchase flow. */
-export const NO_ADS_PATH = /^\/(admin|access|success|recover)(\/|$)/;
+export const NO_ADS_PATH = /^\/(admin|access|success|recover|subscribe|wishlist)(\/|$)/;
 
 export const adsOn = (a: AdsConfig | null | undefined): a is AdsConfig =>
   Boolean(a && (a.client || a.carbon || a.preview));

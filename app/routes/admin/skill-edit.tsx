@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { data, Form, Link, redirect, useFetcher, useNavigation, useRevalidator } from "react-router";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import { ArrowLeft, Check, Download, ExternalLink, ImagePlus, Loader2, Play, Trash2, X } from "lucide-react";
 import type { Route } from "./+types/skill-edit";
 import { requireAdmin } from "~/.server/auth";
 import * as db from "~/.server/db";
 import { deleteObjects } from "~/.server/files";
+import { announceLaunch } from "~/.server/wishlist";
 import { StatusBadge } from "~/components/admin";
 import { coverUrl, SkillFolder } from "~/components/SkillFolder";
 import { YouTubePreview } from "~/components/YouTubePreview";
@@ -47,12 +48,18 @@ export async function action({ params, request }: Route.ActionArgs) {
   if (intent === "save") {
     const str = (k: string, max: number) => String(form.get(k) ?? "").trim().slice(0, max);
     const title = str("title", 120) || "Untitled skill";
-    const status = (["draft", "published", "archived"].includes(str("status", 20)) ? str("status", 20) : "draft") as db.SkillStatus;
+    const status = (["draft", "coming_soon", "published", "archived"].includes(str("status", 20)) ? str("status", 20) : "draft") as db.SkillStatus;
     const price = Math.round(Number(str("price", 12).replace(",", ".") || "0") * 100);
     if (!Number.isFinite(price) || price < 0)
       return { error: "Enter a price like 29 or 29.50, or 0 to make it free.", field: "price" } satisfies FieldError;
     if (price > 0 && price < 50)
       return { error: "Stripe can't charge less than 0.50. Use 0 for a free skill.", field: "price" } satisfies FieldError;
+    const subPriceRaw = str("subscriber_price", 12).replace(",", ".");
+    const subPrice = subPriceRaw === "" || price === 0 ? null : Math.round(Number(subPriceRaw) * 100);
+    if (subPrice !== null && (!Number.isFinite(subPrice) || subPrice < 50))
+      return { error: "Enter 0.50 or more (Stripe's minimum), or leave it empty to use the normal price.", field: "subscriber_price" } satisfies FieldError;
+    if (subPrice !== null && subPrice > price)
+      return { error: "The subscriber price can't be higher than the normal price.", field: "subscriber_price" } satisfies FieldError;
     if (status === "published" && !skill.current_version_id)
       return { error: "Upload the skill file before publishing.", field: "status" } satisfies FieldError;
     const rawVideo = str("preview_video_url", 300);
@@ -68,6 +75,7 @@ export async function action({ params, request }: Route.ActionArgs) {
       category: str("category", 40) || "General",
       tags: str("tags", 300).split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 12),
       price_cents: price,
+      subscriber_price_cents: subPrice,
       accent: accentKeys.includes(str("accent", 20) as never) ? str("accent", 20) : "gold",
       glyph: skill.glyph,
       status,
@@ -76,7 +84,11 @@ export async function action({ params, request }: Route.ActionArgs) {
       cover_alt: form.has("cover_alt") ? str("cover_alt", 200) : skill.cover_alt,
       preview_video_url: parsedVideo ? parsedVideo.url : "",
     });
-    return { ok: true, savedAt: Date.now(), savedSkill: (await db.getSkillById(skill.id))! };
+    const savedSkill = (await db.getSkillById(skill.id))!;
+    // Going live: tell everyone on this skill's wishlist. Each person is emailed once.
+    if (status === "published" && skill.status !== "published")
+      waitUntil(announceLaunch(savedSkill, new URL(request.url).origin).catch((err) => console.error("wishlist emails failed", err)));
+    return { ok: true, savedAt: Date.now(), savedSkill };
   }
 
   if (intent === "set-current") {
@@ -158,6 +170,7 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
     cover_position: f.cover_position,
     cover_alt: f.cover_alt,
     preview_video_url: f.preview_video_url,
+    status: f.status,
     version: skill.version,
     size: skill.size,
   };
@@ -174,7 +187,7 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
         <div className="flex items-center gap-3">
           <StatusBadge status={skill.status} />
           <Link to={`/skills/${skill.slug}`} target="_blank" className="btn btn-line btn-sm">
-            <ExternalLink className="size-4" aria-hidden="true" /> {skill.status === "published" ? "View in store" : "Preview"}
+            <ExternalLink className="size-4" aria-hidden="true" /> {skill.status === "published" || skill.status === "coming_soon" ? "View in store" : "Preview"}
           </Link>
         </div>
       </div>
@@ -202,6 +215,9 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
               </Field>
               <Field id="price" label={`Price in ${site.currency.toUpperCase()}`} hint="0 makes it a free download" error={fieldErr("price")}>
                 <input id="price" name="price" value={f.price} onChange={set("price")} inputMode="decimal" className="input tabular-nums" />
+              </Field>
+              <Field id="subscriber_price" label={`Subscriber price in ${site.currency.toUpperCase()}`} hint={youtubeChannel ? "What approved subscribers pay. Empty = the normal price" : "Used once YOUTUBE_CHANNEL is set"} error={fieldErr("subscriber_price")}>
+                <input id="subscriber_price" name="subscriber_price" value={f.subscriber_price} onChange={set("subscriber_price")} inputMode="decimal" className="input tabular-nums" />
               </Field>
               <Field id="slug" label="Web address" hint={`/skills/${f.slug || "…"}`}>
                 <input id="slug" name="slug" value={f.slug} onChange={set("slug")} className="input" />
@@ -245,17 +261,17 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
           <Section title="Visibility">
             <fieldset>
               <legend className="field-label">Status</legend>
-              <div className="grid max-w-md grid-cols-3 gap-1 rounded-xl border border-rule-strong bg-desk p-1">
-                {(["draft", "published", "archived"] as const).map((s) => (
+              <div className="grid max-w-xl grid-cols-2 gap-1 rounded-xl border border-rule-strong bg-desk p-1 sm:grid-cols-4">
+                {([["draft", "Draft"], ["coming_soon", "Coming soon"], ["published", "Published"], ["archived", "Archived"]] as const).map(([s, label]) => (
                   <label key={s} className="cursor-pointer">
                     <input type="radio" name="status" value={s} checked={f.status === s} onChange={set("status")} className="peer sr-only" />
-                    <span className="flex min-h-10 items-center justify-center rounded-lg text-[0.92rem] font-semibold capitalize text-graphite transition-colors peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-link">
-                      {s}
+                    <span className="flex min-h-10 items-center justify-center rounded-lg text-[0.92rem] font-semibold text-graphite transition-colors peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-link">
+                      {label}
                     </span>
                   </label>
                 ))}
               </div>
-              <p className="field-hint mt-2">Drafts are hidden. Archived skills are hidden but buyers can still download them.</p>
+              <p className="field-hint mt-2">Drafts are hidden. Coming soon shows the page with a wishlist, and publishing it later emails everyone on that list. Archived skills are hidden but buyers can still download them.</p>
               {fieldErr("status") && <p className="mt-2 text-[0.95rem] font-medium text-danger">{fieldErr("status")}</p>}
             </fieldset>
             <label className="mt-5 flex min-h-11 cursor-pointer items-center gap-3">
@@ -714,6 +730,7 @@ function toForm(s: Route.ComponentProps["loaderData"]["skill"]) {
     category: s.category,
     tags: s.tags.join(", "),
     price: (s.price_cents / 100).toString(),
+    subscriber_price: s.subscriber_price_cents == null ? "" : (s.subscriber_price_cents / 100).toString(),
     accent: s.accent,
     cover_position: s.cover_position as string,
     cover_alt: s.cover_alt,

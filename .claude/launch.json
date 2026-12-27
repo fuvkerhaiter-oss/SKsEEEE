@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "skillvault",
+      "name": "taskitser",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
@@ -15,7 +15,7 @@
       "port": 5173
     },
     {
-      "name": "skillvault-prod",
+      "name": "taskitser-prod",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",

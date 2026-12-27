@@ -3,24 +3,27 @@ import { Download, Folder, RefreshCw, ShieldCheck } from "lucide-react";
 import type { Route } from "./+types/home";
 import * as db from "~/.server/db";
 import { FileTree } from "~/components/FileTree";
-import { FolderBackground, SkillFolder } from "~/components/SkillFolder";
+import { ComingSoon, FolderBackground, SkillFolder } from "~/components/SkillFolder";
 import { folderStyle } from "~/lib/accents";
 import { cn, formatPrice } from "~/lib/format";
+import { site } from "~/lib/site";
+import { useGate } from "~/components/Access";
 import { AdSlot } from "~/components/Ads";
 
 export async function loader() {
-  const [skills, stats] = await Promise.all([db.listPublishedSkills({ limit: 9 }), db.publicStats()]);
-  return { skills, stats };
+  const [skills, stats, soon] = await Promise.all([db.listPublishedSkills({ limit: 9 }), db.publicStats(), db.listComingSoon(6)]);
+  return { skills, stats, soon };
 }
 
 type HomeSkill = Route.ComponentProps["loaderData"]["skills"][number];
 
 export default function Home({ loaderData }: Route.ComponentProps) {
-  const { skills, stats } = loaderData;
+  const { skills, stats, soon } = loaderData;
   return (
     <main>
       <Hero skills={skills} stats={stats} />
       <Catalog skills={skills} />
+      <ComingSoon skills={soon} className="wrap pt-20" />
       <AdSlot placement="inline" className="wrap py-10" />
       <Anatomy />
       <How />
@@ -49,16 +52,20 @@ function Hero({ skills, stats }: { skills: HomeSkill[]; stats: { skills: number;
           Claude skills, filed and ready to drop in.
         </h1>
         <p className="mt-6 max-w-[34rem] text-[1.15rem] leading-relaxed text-graphite">
-          Each skill is a folder of instructions, scripts and files that teaches Claude one job well. Take the free
-          ones, buy the rest once, and every future update is yours.
+          Each skill is a folder of instructions, scripts and files that teaches Claude one job well.{" "}
+          {stats.free > 0 ? "Take the free ones, buy the rest once" : "Buy it once"}, and every future update is yours.
         </p>
         <div className="mt-9 flex flex-wrap gap-3">
           <Link to="/skills" viewTransition className="btn btn-ink btn-lg">Browse the catalog</Link>
-          <Link to="/skills?price=free" viewTransition className="btn btn-line btn-lg">See free skills</Link>
+          {stats.free > 0 ? (
+            <Link to="/skills?price=free" viewTransition className="btn btn-line btn-lg">See free skills</Link>
+          ) : (
+            <a href="#how" className="btn btn-line btn-lg">How buying works</a>
+          )}
         </div>
         {stats.skills > 0 && (
           <p className="mt-8 text-[0.95rem] text-graphite">
-            {stats.skills} {stats.skills === 1 ? "skill" : "skills"} in the catalog, {stats.free} of them free.
+            {stats.skills} {stats.skills === 1 ? "skill" : "skills"} in the catalog{stats.free > 0 ? `, ${stats.free} of them free` : ""}.
           </p>
         )}
       </div>
@@ -197,7 +204,11 @@ function Point({ icon, children }: { icon: React.ReactNode; children: React.Reac
 /* ───────────── How buying works (a real sequence) ───────────── */
 
 function How() {
+  const gate = useGate();
   const steps = [
+    ...(gate
+      ? [["Get access", `Subscribe to ${gate.channel.name} on YouTube and send a screenshot. We check it and email you when you're in.`]]
+      : []),
     ["Pick a skill", "Read what it does and check the files it contains."],
     ["Pay or download", "Free skills download straight away. Paid ones go through Stripe checkout; no account needed."],
     ["Add it to Claude", "In Claude.ai, open Settings, then Capabilities, and upload the zip under Skills. For Claude Code, unzip it into ~/.claude/skills/."],
@@ -206,7 +217,7 @@ function How() {
     <section id="how" className="scroll-mt-20 bg-ink py-24 text-white">
       <div className="wrap">
         <h2 className="text-4xl font-bold md:text-5xl">How buying works</h2>
-        <ol className="mt-12 grid gap-10 md:grid-cols-3">
+        <ol className={cn("mt-12 grid gap-10", gate ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3")}>
           {steps.map(([title, body], i) => (
             <li key={title} className="border-t-2 border-white/80 pt-5">
               <p className="font-display text-5xl font-bold text-[#e7c97e]">{i + 1}</p>
@@ -223,7 +234,14 @@ function How() {
 /* ───────────── Questions ───────────── */
 
 function Questions() {
+  const gate = useGate();
   const items = [
+    ...(gate
+      ? [
+          ["Why do I have to subscribe first?", `${site.name} is made for the people who follow ${gate.channel.name} on YouTube. Subscribing is free. Send a screenshot once, and after we approve it you can download and buy for as long as you like.`],
+          ["How long does approval take?", "A person looks at every screenshot, so it isn't instant. You'll get an email either way."],
+        ]
+      : []),
     ["What is a Claude skill?", "A folder with a SKILL.md file and any scripts, references or templates it needs. Claude loads it when a task matches, so it follows a tested workflow instead of improvising."],
     ["Do I need an account?", "No. Checkout runs on Stripe. When it finishes you land on a private download page you can bookmark."],
     ["Are updates included?", "Yes. Your link always downloads the latest version of the skill you bought."],

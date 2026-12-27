@@ -47,7 +47,10 @@ export default function AdminSkills({ loaderData }: Route.ComponentProps) {
                   </Link>
                 </td>
                 <td className="px-3 py-2.5"><StatusBadge status={s.status} /></td>
-                <td className="px-3 py-2.5">{formatPrice(s.price_cents)}</td>
+                <td className="px-3 py-2.5">
+                  {formatPrice(s.price_cents)}
+                  {s.price_cents > 0 && s.subscriber_price_cents != null && <span className="block text-sm text-graphite">{formatPrice(s.subscriber_price_cents)} for subscribers</span>}
+                </td>
                 <td className="px-3 py-2.5 text-graphite">{s.version ? `Version ${s.version}, ${formatBytes(s.size)}` : <span className="font-medium text-warn">No file yet</span>}</td>
                 <td className="px-3 py-2.5 text-right tabular-nums">{s.sales}</td>
                 <td className="px-3 py-2.5 text-right tabular-nums">{s.download_count}</td>

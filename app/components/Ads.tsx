@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { useLocation, useRouteLoaderData } from "react-router";
 import { type AdPlacement, type AdsConfig, adsOn, NO_ADS_PATH } from "~/lib/ads";
 import { cn } from "~/lib/format";
@@ -6,11 +6,16 @@ import { NonceContext } from "~/lib/nonce";
 
 type AdsWindow = Window & { adsbygoogle?: unknown[] };
 
+const Paused = createContext(false);
+/** True while something covers the page: ads must never load where nobody can see them. */
+export const AdsPaused = Paused.Provider;
+
 /** Ad settings for the current page, or null where ads are off. */
 export function useAds(): AdsConfig | null {
   const data = useRouteLoaderData("root") as { ads?: AdsConfig } | undefined;
   const { pathname } = useLocation();
-  return adsOn(data?.ads) && !NO_ADS_PATH.test(pathname) ? data!.ads! : null;
+  const paused = useContext(Paused);
+  return !paused && adsOn(data?.ads) && !NO_ADS_PATH.test(pathname) ? data!.ads! : null;
 }
 
 /** AdSense loader in <head>. Also enables Auto ads when they're switched on in AdSense. */

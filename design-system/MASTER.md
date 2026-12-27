@@ -1,4 +1,4 @@
-# Skillvault design system
+# Taskitser design system
 
 Source of truth for the look of the store and the studio. Read this before changing any UI.
 
@@ -8,6 +8,9 @@ A Claude skill is literally a folder: `SKILL.md`, `scripts/`, `assets/`. The sto
 Every skill is shown as a **file folder** in a real archival color, with its category on the tab and a SKILL.md sheet tucked inside. The home page opens
 on a filing drawer of folders. A skill page shows what's actually inside the folder (its file tree), because that's
 the most useful thing a buyer can see before paying.
+
+The first visit opens on the entry: one manila folder holding the access request (subscribe, screenshot, name and email).
+It covers the shop until the visitor is approved or chooses to look around. Legal pages, purchases and coming-soon pages stay open.
 
 Boldness lives in one place: the folders. Everything around them is quiet, light and precise.
 

@@ -4,7 +4,7 @@ import type { Route } from "./+types/skills";
 import * as db from "~/.server/db";
 import { trackEvent } from "~/.server/analytics";
 import { waitUntil } from "cloudflare:workers";
-import { SkillFolder } from "~/components/SkillFolder";
+import { ComingSoon, SkillFolder } from "~/components/SkillFolder";
 import { AdSlot, CarbonAd } from "~/components/Ads";
 import { Fragment } from "react";
 import { cn } from "~/lib/format";
@@ -20,13 +20,14 @@ export async function loader({ request }: Route.LoaderArgs) {
   const q = url.searchParams.get("q")?.trim().slice(0, 80) || undefined;
   const category = url.searchParams.get("category") || undefined;
   const price = url.searchParams.get("price") || undefined;
-  const [skills, categories] = await Promise.all([db.listPublishedSkills({ q, category, price }), db.listCategories()]);
+  const filtered = Boolean(q || category || price);
+  const [skills, categories, soon] = await Promise.all([db.listPublishedSkills({ q, category, price }), db.listCategories(), filtered ? [] : db.listComingSoon()]);
   if (q) waitUntil(trackEvent(request, "search", { label: q, value: skills.length }));
-  return { skills, categories };
+  return { skills, categories, soon };
 }
 
 export default function Skills({ loaderData }: Route.ComponentProps) {
-  const { skills, categories } = loaderData;
+  const { skills, categories, soon } = loaderData;
   const [params] = useSearchParams();
   const loading = useNavigation().state === "loading";
   const q = params.get("q") ?? "";
@@ -112,6 +113,7 @@ export default function Skills({ loaderData }: Route.ComponentProps) {
           </Fragment>
         ))}
       </div>
+      <ComingSoon skills={soon} className="mt-20" />
       <CarbonAd className="mt-14 max-w-md" />
       {skills.length === 0 && (
         <div className="panel mt-4 px-6 py-16 text-center">

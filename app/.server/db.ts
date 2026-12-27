@@ -1,7 +1,9 @@
 import { maybe, must, supabase } from "./supabase";
+import { gateOn } from "./subscribers";
 import { newId, now, randomToken, slugify } from "./util";
 
-export type SkillStatus = "draft" | "published" | "archived";
+/** "coming_soon": shown in the store with a wishlist, but can't be downloaded or bought yet. */
+export type SkillStatus = "draft" | "coming_soon" | "published" | "archived";
 export type CoverPosition = "top" | "center" | "bottom";
 
 export interface Skill {
@@ -13,6 +15,8 @@ export interface Skill {
   category: string;
   tags: string[];
   price_cents: number;
+  /** What approved subscribers pay while the entry is on. Null = price_cents. */
+  subscriber_price_cents: number | null;
   accent: string;
   glyph: string;
   cover_key: string | null;
@@ -81,6 +85,7 @@ function toSkill(row: Record<string, unknown>): Skill {
     preview_video_url: String(row.preview_video_url ?? ""),
     featured: Boolean(row.featured),
     price_cents: Number(row.price_cents ?? 0),
+    subscriber_price_cents: row.subscriber_price_cents == null ? null : Number(row.subscriber_price_cents),
     download_count: Number(row.download_count ?? 0),
     rating_avg: Number(row.rating_avg ?? 0),
     rating_count: Number(row.rating_count ?? 0),
@@ -135,18 +140,46 @@ async function attachVersion(row: Record<string, unknown>): Promise<Skill> {
 
 /* ───────────────────────────── Storefront ───────────────────────────── */
 
+/**
+ * While the entry is on, only approved subscribers can buy, so their price is the store's
+ * price everywhere: cards, skill pages, search results and Stripe.
+ */
+const storePrice = (s: Skill): Skill =>
+  gateOn() && s.price_cents > 0 && s.subscriber_price_cents != null ? { ...s, price_cents: s.subscriber_price_cents } : s;
+
+/** The skill-list database functions return a fixed set of columns, so these are read separately. */
+async function subscriberPrices() {
+  const { data } = await supabase().from("skills").select("id, subscriber_price_cents").not("subscriber_price_cents", "is", null);
+  return new Map((data ?? []).map((r) => [String(r.id), Number(r.subscriber_price_cents)]));
+}
+
+/** An extra on the home and catalog pages, so a failure here never takes those pages down. */
+export async function listComingSoon(limit = 12) {
+  const { data, error } = await supabase()
+    .from("skills")
+    .select("*")
+    .eq("status", "coming_soon")
+    .order("featured", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) console.error("coming-soon list failed", error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => storePrice(toSkill({ ...r, version: null, size: null, file_count: null, released_at: null })));
+}
+
 export async function listPublishedSkills(
   opts: { q?: string; category?: string; price?: string; limit?: number } = {},
 ) {
-  const rows = must(
-    await supabase().rpc("list_published_skills", {
+  const [res, prices] = await Promise.all([
+    supabase().rpc("list_published_skills", {
       p_q: opts.q ?? null,
       p_category: opts.category ?? null,
       p_price: opts.price ?? null,
       p_limit: opts.limit ?? 200,
     }),
-  ) as Record<string, unknown>[];
-  return rows.map(toSkill);
+    gateOn() ? subscriberPrices() : new Map<string, number>(),
+  ]);
+  const rows = must(res) as Record<string, unknown>[];
+  return rows.map((r) => storePrice(toSkill({ ...r, subscriber_price_cents: prices.get(String(r.id)) ?? null })));
 }
 
 export async function listCategories() {
@@ -163,7 +196,7 @@ export async function publicStats() {
 
 export async function getSkillBySlug(slug: string) {
   const row = maybe(await supabase().from("skills").select("*").eq("slug", slug).maybeSingle());
-  return row ? attachVersion(row) : null;
+  return row ? storePrice(await attachVersion(row)) : null;
 }
 
 export async function getSkillById(id: string) {
@@ -186,8 +219,9 @@ export async function listReadyVersions(skillId: string) {
 /* ───────────────────────────── Admin: skills ───────────────────────────── */
 
 export async function adminListSkills() {
-  const rows = must(await supabase().rpc("admin_list_skills")) as Record<string, unknown>[];
-  return rows.map((r) => ({ ...toSkill(r), sales: Number(r.sales ?? 0), revenue: Number(r.revenue ?? 0) }));
+  const [res, prices] = await Promise.all([supabase().rpc("admin_list_skills"), subscriberPrices()]);
+  const rows = must(res) as Record<string, unknown>[];
+  return rows.map((r) => ({ ...toSkill({ ...r, subscriber_price_cents: prices.get(String(r.id)) ?? null }), sales: Number(r.sales ?? 0), revenue: Number(r.revenue ?? 0) }));
 }
 
 export async function uniqueSlug(base: string, exceptId?: string) {
@@ -223,6 +257,7 @@ export interface SkillInput {
   category: string;
   tags: string[];
   price_cents: number;
+  subscriber_price_cents: number | null;
   accent: string;
   glyph: string;
   status: SkillStatus;
@@ -244,6 +279,7 @@ export async function updateSkill(id: string, input: SkillInput) {
         category: input.category,
         tags: input.tags,
         price_cents: input.price_cents,
+        subscriber_price_cents: input.subscriber_price_cents,
         accent: input.accent,
         glyph: input.glyph,
         status: input.status,

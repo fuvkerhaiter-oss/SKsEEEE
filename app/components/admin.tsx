@@ -15,6 +15,10 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
 const statusStyles: Record<string, string> = {
   published: "bg-[#e3f1e8] text-ok",
   draft: "bg-[#e6e8ed] text-graphite",
+  coming_soon: "bg-[#e1e9f6] text-link",
+  pending: "bg-[#f6ead2] text-warn",
+  approved: "bg-[#e3f1e8] text-ok",
+  rejected: "bg-[#f8e6e2] text-danger",
   archived: "bg-[#f6ead2] text-warn",
   uploading: "bg-[#e1e9f6] text-link",
   ready: "bg-[#e3f1e8] text-ok",
@@ -22,6 +26,10 @@ const statusStyles: Record<string, string> = {
 const statusLabels: Record<string, string> = {
   published: "Published",
   draft: "Draft",
+  coming_soon: "Coming soon",
+  pending: "Waiting",
+  approved: "Approved",
+  rejected: "Declined",
   archived: "Archived",
   uploading: "Uploading",
   ready: "Ready",

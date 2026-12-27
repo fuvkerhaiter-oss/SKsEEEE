@@ -5,6 +5,8 @@ import type { Route } from "./+types/skill";
 import * as db from "~/.server/db";
 import { isAdmin } from "~/.server/auth";
 import { createCheckoutSession, stripeEnabled } from "~/.server/stripe";
+import { accessFor } from "~/.server/subscribers";
+import { joinWishlist } from "~/.server/wishlist";
 import { allow, isHoneypotFilled, turnstileSiteKey, verifyHuman } from "~/.server/guard";
 import { notifyOwner } from "~/.server/email";
 import { publishedReviews, ratingDistribution, readReviewForm, savePublicReview } from "~/.server/reviews";
@@ -12,9 +14,11 @@ import { clientIp } from "~/.server/util";
 import { trackEvent } from "~/.server/analytics";
 import { waitUntil } from "cloudflare:workers";
 import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Reviews";
+import { LockedPanel, useGate } from "~/components/Access";
 import { AdSlot, CarbonAd } from "~/components/Ads";
 import { FileTree } from "~/components/FileTree";
 import { coverUrl, FolderBackground } from "~/components/SkillFolder";
+import { WishlistForm } from "~/components/Wishlist";
 import { YouTubePreview } from "~/components/YouTubePreview";
 import { folderStyle } from "~/lib/accents";
 import { cn, formatBytes, formatDate, formatPrice } from "~/lib/format";
@@ -23,9 +27,11 @@ import { parseYouTubeUrl } from "~/lib/youtube";
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const skill = await db.getSkillBySlug(params.slug);
-  const preview = skill && skill.status !== "published" && (await isAdmin(request));
-  if (!skill || (skill.status !== "published" && !preview)) throw data("Not found", { status: 404 });
-  const versions = await db.listReadyVersions(skill.id);
+  const visible = skill?.status === "published" || skill?.status === "coming_soon";
+  const preview = skill && !visible && (await isAdmin(request));
+  if (!skill || (!visible && !preview)) throw data("Not found", { status: 404 });
+  // Files of a coming-soon skill stay private until it's published, even when already uploaded.
+  const versions = skill.status === "coming_soon" ? [] : await db.listReadyVersions(skill.id);
   const current = versions.find((v) => v.id === skill.current_version_id);
   let manifest: [string, number][] = [];
   try {
@@ -53,9 +59,23 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
 export async function action({ params, request }: Route.ActionArgs) {
   const skill = await db.getSkillBySlug(params.slug);
-  if (!skill || skill.status !== "published" || !skill.current_version_id) throw data("Not found", { status: 404 });
+  if (!skill) throw data("Not found", { status: 404 });
   const form = await request.formData();
   const ip = clientIp(request);
+
+  if (form.get("intent") === "wishlist") {
+    const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 200);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { wishError: "Enter your email, like name@example.com." };
+    if (skill.status === "published") return { wishError: "This skill is already out. Reload the page to get it." };
+    if (skill.status !== "coming_soon") throw data("Not found", { status: 404 });
+    if (isHoneypotFilled(form)) return { wished: email };
+    if (!(await verifyHuman(form, request))) return { wishError: "Please complete the check below, then try again." };
+    if (!(await allow(`wish:${ip}`, 20, 3_600_000))) return { wishError: "Too many tries from your connection. Try again in an hour." };
+    await joinWishlist(skill.id, email);
+    return { wished: email };
+  }
+
+  if (skill.status !== "published" || !skill.current_version_id) throw data("Not found", { status: 404 });
 
   if (form.get("intent") === "review") {
     // Paid skills are reviewed by verified buyers from their download page only.
@@ -74,10 +94,13 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (skill.price_cents === 0) return redirect(`/api/download/free/${skill.slug}`);
+  const access = await accessFor(request);
+  if (!access.open) return redirect("/subscribe");
   if (!stripeEnabled()) return { error: "Payments aren't set up yet, so this skill can't be bought right now." };
   if (form.get("consent") !== "on") return { error: "Tick the box to confirm you want the download right away." };
   if (!(await allow(`checkout:${ip}`, 20, 3_600_000))) return { error: "Too many checkout attempts. Try again in an hour." };
-  const email = String(form.get("email") ?? "").trim();
+  // Approved subscribers pay with the address that was approved.
+  const email = access.email ?? String(form.get("email") ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "That email address doesn't look right. Check it, or leave it empty." };
   try {
     const checkoutUrl = await createCheckoutSession(skill, new URL(request.url).origin, email || undefined);
@@ -114,13 +137,17 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
         category: s.category,
         ...(ogImage ? { image: ogImage } : {}),
         brand: { "@type": "Brand", name: site.name },
-        offers: {
-          "@type": "Offer",
-          price: (s.price_cents / 100).toFixed(2),
-          priceCurrency: site.currency.toUpperCase(),
-          availability: "https://schema.org/InStock",
-          url: `${loaderData.origin}/skills/${s.slug}`,
-        },
+        ...(s.status === "coming_soon"
+          ? {}
+          : {
+              offers: {
+                "@type": "Offer",
+                price: (s.price_cents / 100).toFixed(2),
+                priceCurrency: site.currency.toUpperCase(),
+                availability: "https://schema.org/InStock",
+                url: `${loaderData.origin}/skills/${s.slug}`,
+              },
+            }),
         ...(s.rating_count > 0
           ? { aggregateRating: { "@type": "AggregateRating", ratingValue: s.rating_avg.toFixed(1), reviewCount: s.rating_count } }
           : {}),
@@ -132,6 +159,9 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
 export default function SkillPage({ loaderData, actionData }: Route.ComponentProps) {
   const { skill, versions, html, checkoutReady, canceled, preview, manifest, reviews, dist, turnstileKey } = loaderData;
   const free = skill.price_cents === 0;
+  const comingSoon = skill.status === "coming_soon";
+  const gate = useGate();
+  const locked = gate !== null && gate.status !== "approved";
   const available = Boolean(skill.current_version_id && skill.version);
   const previewVideo = parseYouTubeUrl(skill.preview_video_url);
   const nav = useNavigation();
@@ -218,6 +248,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
             </section>
           )}
 
+          {!comingSoon && (
           <section className="mt-16" aria-labelledby="install">
             <h2 id="install" className="text-3xl font-bold">Install</h2>
             <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -236,6 +267,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
               </div>
             </div>
           </section>
+          )}
 
           <AdSlot placement="inline" className="mt-16" />
 
@@ -258,6 +290,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
             </section>
           )}
 
+          {!comingSoon && (
           <section id="reviews" className="mt-16 scroll-mt-24" aria-labelledby="reviews-title">
             <h2 id="reviews-title" className="text-3xl font-bold">Ratings and reviews</h2>
             <div className="mt-6">
@@ -283,27 +316,48 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
               )}
             </div>
           </section>
+          )}
         </div>
 
         {/* Purchase slip */}
         <aside className="lg:sticky lg:top-24 lg:self-start" aria-label="Get this skill">
           <div className="panel p-6">
-            <p className="font-display text-5xl font-extrabold tracking-[-0.03em]">{formatPrice(skill.price_cents)}</p>
-            <p className="mt-1 text-graphite">{free ? "Free to download" : "One payment, updates included"}</p>
+            <p className={cn("font-display font-extrabold tracking-[-0.03em]", comingSoon ? "text-4xl" : "text-5xl")}>{comingSoon ? "Coming soon" : formatPrice(skill.price_cents)}</p>
+            <p className="mt-1 text-graphite">
+              {comingSoon
+                ? free
+                  ? "Not out yet. Get an email the day it is."
+                  : `Planned price ${formatPrice(skill.price_cents)}. Get an email the day it's out.`
+                : free
+                  ? "Free to download"
+                  : gate
+                    ? "Subscriber price, updates included"
+                    : "One payment, updates included"}
+            </p>
 
             {canceled && <p className="mt-5 rounded-lg bg-desk px-3.5 py-3 text-[0.95rem]">Checkout was canceled. You haven't been charged.</p>}
 
-            {!available ? (
+            {comingSoon ? (
+              <WishlistForm slug={skill.slug} turnstileKey={turnstileKey} />
+            ) : !available ? (
               <p className="mt-6 rounded-lg bg-desk px-3.5 py-3 text-[0.95rem]">The file for this skill isn't uploaded yet.</p>
+            ) : locked ? (
+              <LockedPanel gate={gate} free={free} />
             ) : free ? (
               <a href={`/api/download/free/${skill.slug}`} className="btn btn-ink btn-lg mt-6 w-full">
                 <Download className="size-5" aria-hidden="true" /> Download free
               </a>
             ) : (
               <Form method="post" reloadDocument className="mt-6">
-                <label htmlFor="email" className="field-label">Email for your receipt</label>
-                <input id="email" type="email" name="email" autoComplete="email" aria-describedby="email-hint" aria-invalid={Boolean(error)} className="input" />
-                <p id="email-hint" className="field-hint mt-1.5">Optional. You can also enter it at checkout.</p>
+                {gate ? (
+                  <p className="text-[0.95rem] leading-snug text-graphite">Your receipt and download link go to the email we approved.</p>
+                ) : (
+                  <>
+                    <label htmlFor="email" className="field-label">Email for your receipt</label>
+                    <input id="email" type="email" name="email" autoComplete="email" aria-describedby="email-hint" aria-invalid={Boolean(error)} className="input" />
+                    <p id="email-hint" className="field-hint mt-1.5">Optional. You can also enter it at checkout.</p>
+                  </>
+                )}
                 <label className="mt-4 flex cursor-pointer gap-3 text-[0.9rem] leading-snug">
                   <input type="checkbox" name="consent" required className="mt-0.5 size-5 shrink-0 accent-[#1b1f3b]" />
                   <span>
@@ -322,7 +376,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
               </Form>
             )}
 
-            {available && (
+            {available && !comingSoon && (
               <dl className="mt-6 grid grid-cols-2 gap-y-3 border-t border-rule pt-5 text-[0.95rem]">
                 <dt className="text-graphite">Version</dt>
                 <dd className="text-right font-medium">{skill.version}</dd>
@@ -340,7 +394,7 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
             )}
           </div>
           <p className="mt-4 px-1 text-sm leading-relaxed text-graphite">
-            Works in Claude.ai, Claude Desktop and Claude Code. {free ? "" : "Your download link never expires and always serves the newest version."}
+            Works in Claude.ai, Claude Desktop and Claude Code. {free || comingSoon ? "" : "Your download link never expires and always serves the newest version."}
           </p>
           <CarbonAd className="mt-6" />
           {/* Display ads only beside free skills, so they never compete with a purchase */}

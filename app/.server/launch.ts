@@ -3,6 +3,7 @@ import { legalIsPlaceholder } from "~/lib/site";
 import { emailEnabled } from "./email";
 import { turnstileSiteKey } from "./guard";
 import { stripeMode } from "./stripe";
+import { gateOn, subscribersReady } from "./subscribers";
 import { analyticsReady } from "./analytics";
 import { supabase, supabaseEnabled } from "./supabase";
 
@@ -78,6 +79,14 @@ export async function launchChecklist(): Promise<Check[]> {
       state: publishedCount > 0 ? "done" : "todo",
       detail: "Upload a skill file and set its status to Published.",
       required: true,
+    },
+    {
+      label: "Subscriber approvals",
+      state: !gateOn() ? "optional" : (await subscribersReady()) ? "done" : "todo",
+      detail: gateOn()
+        ? "Run supabase/migrations/20261227_subscribers_and_wishlist.sql in the Supabase SQL Editor. Until then nobody can ask for access or join a wishlist."
+        : "Set YOUTUBE_CHANNEL in wrangler.jsonc to make visitors subscribe and wait for your approval before they download or buy.",
+      required: gateOn(),
     },
     {
       label: "Visitor statistics",

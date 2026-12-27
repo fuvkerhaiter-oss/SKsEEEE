@@ -1,4 +1,4 @@
-# Skillvault: a store for Claude skills
+# Taskitser: a store for Claude skills
 
 Sell or give away your Claude skills. It runs entirely on **Cloudflare**, with **Stripe** for payments:
 
@@ -92,7 +92,7 @@ Every push to `main` then redeploys and applies new database migrations automati
 
 ### 4. Add the secrets
 
-In **Workers → skillvault → Settings → Variables and Secrets** (type *Secret*), or with `npx wrangler secret put NAME`:
+In **Workers → taskitskills → Settings → Variables and Secrets** (type *Secret*), or with `npx wrangler secret put NAME`:
 
 | Secret | Required | Value |
 |---|---|---|
@@ -101,7 +101,7 @@ In **Workers → skillvault → Settings → Variables and Secrets** (type *Secr
 | `STRIPE_SECRET_KEY` | yes | `sk_live_…` (use `sk_test_…` until a test purchase works) |
 | `STRIPE_WEBHOOK_SECRET` | yes | `whsec_…` from step 5 |
 | `RESEND_API_KEY` | yes | Sends buyers their link and powers "My purchases" |
-| `EMAIL_FROM` | yes | e.g. `Skillvault <store@yourdomain.com>`, on a domain verified in Resend |
+| `EMAIL_FROM` | yes | e.g. `Taskitser <store@yourdomain.com>`, on a domain verified in Resend |
 | `TURNSTILE_SECRET_KEY` | optional | Spam protection for reviews and the purchases form |
 
 ### 5. Stripe
@@ -125,7 +125,7 @@ How it behaves:
 
 ### 6. Custom domain
 
-**Workers → skillvault → Settings → Domains & Routes → Add custom domain.** Then point the Stripe webhook at that domain.
+**Workers → taskitskills → Settings → Domains & Routes → Add custom domain.** Then point the Stripe webhook at that domain.
 
 ### 7. Recommended hardening
 
@@ -169,3 +169,16 @@ migrations/          database schema (applied automatically on deploy)
 design-system/       visual design rules
 wrangler.jsonc       Cloudflare bindings and settings
 ```
+
+## Subscribe-first entry
+
+While `YOUTUBE_CHANNEL` is set in `wrangler.jsonc`, visitors must subscribe, send a screenshot on `/subscribe` and be approved by you in
+**Studio → Subscribers** before they can download or buy. Empty it to open the store to everyone. Earlier purchases are never locked.
+Set a **Subscriber price** per skill in the editor; empty means the normal price.
+
+## Coming soon and wishlist
+
+Set a skill's status to **Coming soon** to show its page with a wishlist form. **Studio → Wishlist** shows who is waiting. Publishing the skill
+emails each of them once.
+
+Both need `supabase/migrations/20261227_subscribers_and_wishlist.sql`, run in the Supabase SQL Editor **before** deploying.

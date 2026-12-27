@@ -150,7 +150,8 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    max-width: 75%;
+    /* never wider than the space left beside its offset */
+    max-width: min(75%, calc(100% - var(--tab-offset, 0%)));
     height: 2.1rem;
     padding: 0 1rem;
     margin-left: var(--tab-offset, 0);

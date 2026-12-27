@@ -4,6 +4,7 @@ import type { Route } from "./+types/legal";
 import { formatDate } from "~/lib/format";
 import { site } from "~/lib/site";
 import { adNetworksOn } from "~/.server/ads";
+import { useGate } from "~/components/Access";
 
 /**
  * Terms, Privacy and Refund pages. One module, mounted three times in routes.ts.
@@ -33,6 +34,7 @@ export const meta: Route.MetaFunction = ({ loaderData }) => [
 export default function Legal({ loaderData }: Route.ComponentProps) {
   const { page, support, ads } = loaderData;
   const s = site.legal;
+  const gate = useGate();
   const mail = <a href={`mailto:${support}`} className="text-link underline underline-offset-4">{support}</a>;
   return (
     <main className="wrap max-w-3xl pt-12 md:pt-16">
@@ -57,6 +59,16 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
               A skill is a digital package (a zip file) containing instructions, scripts and files for use with Claude by Anthropic. After paying you
               receive a private download page. It always serves the newest version of the skill you bought.
             </p>
+            {gate && (
+              <>
+                <h2>Who can download and buy</h2>
+                <p>
+                  Downloading and buying are open to people who subscribe to {gate.channel.name} on YouTube and whose request we have approved.
+                  Subscribing is free. We check each screenshot by hand and may decline a request, or close access that was opened with a false or
+                  borrowed screenshot. Closing access never affects skills you have already bought. YouTube is not involved in this store.
+                </p>
+              </>
+            )}
             <h2>Prices and payment</h2>
             <p>
               Prices are shown in {site.currency.toUpperCase()} and include any taxes shown at checkout. Payment is processed by Stripe; we never see or
@@ -118,6 +130,17 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
                 <strong>Purchases:</strong> your email, the skill, the amount and Stripe's payment reference. Used to deliver the skill, resend your
                 links and handle refunds. Kept as long as we must keep sales records by law.
               </li>
+              {gate && (
+                <li>
+                  <strong>Access requests:</strong> your email, your YouTube name, the screenshot you send, the country your connection comes from and
+                  our decision. Used to check that you subscribe to our channel, open your access and email you the result. The screenshot is
+                  deleted 30 days after we decide; the rest is kept until you ask us to delete it. Crop out anything you don't want us to see.
+                </li>
+              )}
+              <li>
+                <strong>Wishlist:</strong> your email and the skill you're waiting for. Used for one email when that skill comes out. That
+                email has a link that deletes your address, or ask us at any time.
+              </li>
               <li>
                 <strong>Reviews:</strong> the name you choose, your rating and text (public), and your email (never shown). Kept until you ask us to
                 delete it.
@@ -159,7 +182,9 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
             )}
             <p>
               {ads.adsense ? "Apart from advertising, the store sets no tracking cookies," : "The store sets no tracking or advertising cookies,"} and visitor statistics work without cookies. Your download page sets one
-              cookie to remember a browser you've confirmed with an email code. Stripe sets cookies on its own checkout page to prevent fraud.
+              cookie to remember a browser you've confirmed with an email code.{" "}
+              {gate && "Two more cookies remember that you chose to look around first (7 days) and which access request is yours (400 days). "}
+              Stripe sets cookies on its own checkout page to prevent fraud.
               The creator studio uses one sign-in cookie.
             </p>
             <h2>Your rights</h2>

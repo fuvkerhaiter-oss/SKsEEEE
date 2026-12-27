@@ -15,6 +15,7 @@ import {
 import { notifyOwner } from "../app/.server/email";
 import { deleteObjects, streamObject } from "../app/.server/files";
 import { handleStripeEvent, verifyWebhook } from "../app/.server/stripe";
+import { accessFor, getScreenshot } from "../app/.server/subscribers";
 import { clientIp, newId, sanitizeFileName } from "../app/.server/util";
 import { parseRange, planWatermarkedZip, plainPlan, streamPlan, type ZipPlan } from "../app/.server/zip-watermark";
 import { licenseFile } from "../app/lib/license-mark";
@@ -88,6 +89,7 @@ api.on(["GET", "HEAD"], "/download/free/:slug", async (c) => {
     return c.json({ error: "Not found" }, 404);
   const v = await db.getVersion(skill.current_version_id);
   if (!v || v.status !== "ready") return c.json({ error: "Not found" }, 404);
+  if (!(await accessFor(c.req.raw)).open) return c.redirect("/subscribe", 302);
   return streamObject(c.req.raw, v.file_key, downloadName(skill.slug, v.version, v.file_name), () => {
     c.executionCtx.waitUntil(db.recordDownload(skill.id, null, country(c.req.raw)));
     c.executionCtx.waitUntil(trackEvent(c.req.raw, "free_download", { label: skill.title, ref: skill.slug }));
@@ -338,6 +340,20 @@ api.delete("/admin/skills/:id/cover", async (c) => {
   return c.json({ ok: true });
 });
 
+/** The picture a visitor sent as proof of subscribing. Private: studio only, never cached. */
+api.get("/admin/subscribers/:id/screenshot", async (c) => {
+  const shot = await getScreenshot(c.req.param("id"));
+  if (!shot) return c.json({ error: "Not found" }, 404);
+  return new Response(shot.body, {
+    headers: {
+      "content-type": shot.type,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    },
+  });
+});
+
 api.get("/admin/youtube/channel", async (c) => {
   const raw = c.req.query("q") || env.YOUTUBE_CHANNEL || "";
   const ref = parseYouTubeChannel(raw);
@@ -349,7 +365,7 @@ api.get("/admin/youtube/channel", async (c) => {
   if (!channelId && ref.kind === "path") {
     const res = await fetch(`https://www.youtube.com${ref.path}`, {
       headers: {
-        "user-agent": "Mozilla/5.0 (compatible; Skillvault/1.0)",
+        "user-agent": "Mozilla/5.0 (compatible; Taskitser/1.0)",
         "accept-language": "en-US,en;q=0.9",
       },
       signal: AbortSignal.timeout(6000),

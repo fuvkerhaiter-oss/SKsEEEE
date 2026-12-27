@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { createRequestHandler } from "react-router";
 import { purgeOldAnalytics } from "../app/.server/analytics";
+import { purgeOldScreenshots } from "../app/.server/subscribers";
+import { announcePending } from "../app/.server/wishlist";
 import { api, cleanupStaleUploads } from "./api";
 
 const requestHandler = createRequestHandler(
@@ -37,5 +39,7 @@ export default {
   async scheduled(_controller, _env, ctx) {
     ctx.waitUntil(cleanupStaleUploads());
     ctx.waitUntil(purgeOldAnalytics());
+    ctx.waitUntil(purgeOldScreenshots());
+    ctx.waitUntil(announcePending());
   },
 } satisfies ExportedHandler<Env>;

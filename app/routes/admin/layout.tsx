@@ -1,9 +1,10 @@
 import { Form, Link, NavLink, Outlet } from "react-router";
-import { Activity, ExternalLink, FolderOpen, LayoutGrid, LogOut, MessageSquareText, Receipt } from "lucide-react";
+import { Activity, BellRing, ExternalLink, FolderOpen, LayoutGrid, LogOut, MessageSquareText, Receipt, UserCheck } from "lucide-react";
 import type { Route } from "./+types/layout";
 import { requireAdmin } from "~/.server/auth";
 import { pendingCount } from "~/.server/reviews";
 import { stripeMode } from "~/.server/stripe";
+import { waitingCount } from "~/.server/subscribers";
 import { Logo } from "~/components/Logo";
 import { NavProgress } from "~/components/NavProgress";
 import { cn } from "~/lib/format";
@@ -13,19 +14,22 @@ export const meta: Route.MetaFunction = () => [{ title: `Studio · ${site.name}`
 
 export async function loader({ request }: Route.LoaderArgs) {
   await requireAdmin(request);
-  return { pending: await pendingCount(), stripe: stripeMode() };
+  const [reviews, subscribers] = await Promise.all([pendingCount(), waitingCount()]);
+  return { waiting: { "/admin/reviews": reviews, "/admin/subscribers": subscribers } as Record<string, number>, stripe: stripeMode() };
 }
 
 const nav = [
   { to: "/admin", label: "Overview", icon: LayoutGrid, end: true },
   { to: "/admin/visitors", label: "Visitors", icon: Activity, end: false },
+  { to: "/admin/subscribers", label: "Subscribers", icon: UserCheck, end: false },
   { to: "/admin/skills", label: "Skills", icon: FolderOpen, end: false },
+  { to: "/admin/wishlist", label: "Wishlist", icon: BellRing, end: false },
   { to: "/admin/orders", label: "Orders", icon: Receipt, end: false },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquareText, end: false },
 ];
 
 export default function AdminLayout({ loaderData }: Route.ComponentProps) {
-  const { pending, stripe } = loaderData;
+  const { waiting, stripe } = loaderData;
   const item = "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[0.95rem] font-medium transition-colors";
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[232px_1fr]">
@@ -37,13 +41,13 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
             Studio{stripe === "test" && <span className="ml-2 rounded bg-[#f6ead2] px-1.5 py-0.5 text-xs font-semibold text-warn">Test payments</span>}
           </p>
         </div>
-        <nav aria-label="Studio" className="flex gap-1 lg:mt-8 lg:flex-col">
+        <nav aria-label="Studio" className="relative flex min-w-0 gap-1 overflow-x-auto lg:mt-8 lg:flex-col lg:overflow-visible">
           {nav.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => cn(item, isActive ? "bg-ink text-white" : "text-graphite hover:bg-desk hover:text-ink")}>
               <Icon className="size-[18px]" aria-hidden="true" />
               <span className="sr-only sm:not-sr-only">{label}</span>
-              {to === "/admin/reviews" && pending > 0 && (
-                <span className="ml-auto rounded-full bg-[#e0b23c] px-1.5 text-xs font-bold text-ink" aria-label={`${pending} waiting`}>{pending}</span>
+              {waiting[to] > 0 && (
+                <span className="ml-auto rounded-full bg-[#e0b23c] px-1.5 text-xs font-bold text-ink" aria-label={`${waiting[to]} waiting`}>{waiting[to]}</span>
               )}
             </NavLink>
           ))}
