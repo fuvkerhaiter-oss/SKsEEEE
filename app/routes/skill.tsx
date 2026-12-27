@@ -17,6 +17,7 @@ import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Revie
 import { LockedPanel, useGate } from "~/components/Access";
 import { AdSlot, CarbonAd } from "~/components/Ads";
 import { FileTree } from "~/components/FileTree";
+import { PanelPrice, priceText } from "~/components/Price";
 import { coverUrl, FolderBackground } from "~/components/SkillFolder";
 import { WishlistForm } from "~/components/Wishlist";
 import { YouTubePreview } from "~/components/YouTubePreview";
@@ -322,17 +323,15 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
         {/* Purchase slip */}
         <aside className="lg:sticky lg:top-24 lg:self-start" aria-label="Get this skill">
           <div className="panel p-6">
-            <p className={cn("font-display font-extrabold tracking-[-0.03em]", comingSoon ? "text-4xl" : "text-5xl")}>{comingSoon ? "Coming soon" : formatPrice(skill.price_cents)}</p>
+            {comingSoon ? <p className="font-display text-4xl font-extrabold tracking-[-0.03em]">Coming soon</p> : <PanelPrice skill={skill} />}
             <p className="mt-1 text-graphite">
               {comingSoon
                 ? free
                   ? "Not out yet. Get an email the day it is."
-                  : `Planned price ${formatPrice(skill.price_cents)}. Get an email the day it's out.`
+                  : `Planned price: ${priceText(skill)}. Get an email the day it's out.`
                 : free
                   ? "Free to download"
-                  : gate
-                    ? "Subscriber price, updates included"
-                    : "One payment, updates included"}
+                  : "One payment, updates included"}
             </p>
 
             {canceled && <p className="mt-5 rounded-lg bg-desk px-3.5 py-3 text-[0.95rem]">Checkout was canceled. You haven't been charged.</p>}

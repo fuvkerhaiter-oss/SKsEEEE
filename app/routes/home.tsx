@@ -5,7 +5,8 @@ import * as db from "~/.server/db";
 import { FileTree } from "~/components/FileTree";
 import { ComingSoon, FolderBackground, SkillFolder } from "~/components/SkillFolder";
 import { folderStyle } from "~/lib/accents";
-import { cn, formatPrice } from "~/lib/format";
+import { FolderPrice, priceText } from "~/components/Price";
+import { cn } from "~/lib/format";
 import { site } from "~/lib/site";
 import { useGate } from "~/components/Access";
 import { AdSlot } from "~/components/Ads";
@@ -88,7 +89,7 @@ function Hero({ skills, stats }: { skills: HomeSkill[]; stats: { skills: number;
                       <p className="text-[0.95rem] font-semibold">{s.category}</p>
                       <p className="mt-2 line-clamp-2 max-w-md text-[1.05rem] leading-snug sm:line-clamp-3">{s.tagline}</p>
                       <div className="mt-auto flex items-center justify-between">
-                        <span className="font-display text-3xl font-bold">{formatPrice(s.price_cents)}</span>
+                        <FolderPrice skill={s} className="text-3xl" />
                         <span className="text-[0.95rem] font-semibold underline underline-offset-4">Open folder</span>
                       </div>
                     </div>
@@ -98,7 +99,7 @@ function Hero({ skills, stats }: { skills: HomeSkill[]; stats: { skills: number;
             );
             const style = { ...folderStyle(accent, offsets[i % offsets.length]), top: `${i * 2.9}rem`, animationDelay: `${i * 90}ms`, zIndex: i };
             return s ? (
-              <Link key={s.slug} to={`/skills/${s.slug}`} className="folder settle absolute inset-x-0 bottom-0 flex flex-col items-start [&>.folder-face]:w-full" style={style} aria-label={`${s.title}, ${formatPrice(s.price_cents)}`}>
+              <Link key={s.slug} to={`/skills/${s.slug}`} className="folder settle absolute inset-x-0 bottom-0 flex flex-col items-start [&>.folder-face]:w-full" style={style} aria-label={`${s.title}, ${priceText(s)}`}>
                 {content}
               </Link>
             ) : (

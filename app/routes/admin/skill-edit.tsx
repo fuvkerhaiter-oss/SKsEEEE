@@ -159,12 +159,16 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
     }));
   };
 
+  const cents = (v: string) => Math.round((Number(v.replace(",", ".")) || 0) * 100);
+  const subscriberCents = youtubeChannel && f.subscriber_price.trim() ? cents(f.subscriber_price) : null;
+  const twoPrices = subscriberCents !== null && subscriberCents > 0 && subscriberCents < cents(f.price);
   const preview = {
     slug: f.slug,
     title: f.title || "Untitled skill",
     tagline: f.tagline || "Your one-line description appears here.",
     category: f.category || "General",
-    price_cents: Math.round((Number(f.price.replace(",", ".")) || 0) * 100),
+    price_cents: twoPrices ? subscriberCents : cents(f.price),
+    normal_price_cents: twoPrices ? cents(f.price) : null,
     accent: f.accent,
     cover_key: skill.cover_key,
     cover_position: f.cover_position,
@@ -216,7 +220,7 @@ export default function SkillEdit({ loaderData, actionData }: Route.ComponentPro
               <Field id="price" label={`Price in ${site.currency.toUpperCase()}`} hint="0 makes it a free download" error={fieldErr("price")}>
                 <input id="price" name="price" value={f.price} onChange={set("price")} inputMode="decimal" className="input tabular-nums" />
               </Field>
-              <Field id="subscriber_price" label={`Subscriber price in ${site.currency.toUpperCase()}`} hint={youtubeChannel ? "What approved subscribers pay. Empty = the normal price" : "Used once YOUTUBE_CHANNEL is set"} error={fieldErr("subscriber_price")}>
+              <Field id="subscriber_price" label={`Subscriber price in ${site.currency.toUpperCase()}`} hint={youtubeChannel ? "Shown next to the normal price as “for subscribers only”. Empty = one price" : "Used once YOUTUBE_CHANNEL is set"} error={fieldErr("subscriber_price")}>
                 <input id="subscriber_price" name="subscriber_price" value={f.subscriber_price} onChange={set("subscriber_price")} inputMode="decimal" className="input tabular-nums" />
               </Field>
               <Field id="slug" label="Web address" hint={`/skills/${f.slug || "…"}`}>

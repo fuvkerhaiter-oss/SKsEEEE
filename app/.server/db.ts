@@ -17,6 +17,8 @@ export interface Skill {
   price_cents: number;
   /** What approved subscribers pay while the entry is on. Null = price_cents. */
   subscriber_price_cents: number | null;
+  /** Set by storePrice when price_cents holds a lower subscriber price, so both can be shown. */
+  normal_price_cents?: number | null;
   accent: string;
   glyph: string;
   cover_key: string | null;
@@ -142,10 +144,13 @@ async function attachVersion(row: Record<string, unknown>): Promise<Skill> {
 
 /**
  * While the entry is on, only approved subscribers can buy, so their price is the store's
- * price everywhere: cards, skill pages, search results and Stripe.
+ * price everywhere: cards, skill pages, search results and Stripe. The normal price is
+ * kept beside it for display.
  */
 const storePrice = (s: Skill): Skill =>
-  gateOn() && s.price_cents > 0 && s.subscriber_price_cents != null ? { ...s, price_cents: s.subscriber_price_cents } : s;
+  gateOn() && s.subscriber_price_cents != null && s.subscriber_price_cents < s.price_cents
+    ? { ...s, price_cents: s.subscriber_price_cents, normal_price_cents: s.price_cents }
+    : s;
 
 /** The skill-list database functions return a fixed set of columns, so these are read separately. */
 async function subscriberPrices() {

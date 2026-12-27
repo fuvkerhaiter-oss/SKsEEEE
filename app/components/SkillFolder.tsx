@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useViewTransitionState } from "react-router";
 import { Play } from "lucide-react";
 import { folderStyle } from "~/lib/accents";
-import { cn, formatBytes, formatPrice } from "~/lib/format";
+import { cn, formatBytes } from "~/lib/format";
 import { extractYouTubeId } from "~/lib/youtube";
+import { FolderPrice } from "./Price";
 import { RatingBadge } from "./Reviews";
 
 export type FolderSkill = {
@@ -12,6 +13,7 @@ export type FolderSkill = {
   tagline: string;
   category: string;
   price_cents: number;
+  normal_price_cents?: number | null;
   accent: string;
   cover_key: string | null;
   cover_position?: string;
@@ -127,7 +129,7 @@ export function SkillFolder({
           {skill.tagline && <p className="mt-2 line-clamp-3 text-[0.97rem] leading-snug">{skill.tagline}</p>}
           <div className={cn("flex items-end justify-between gap-4 pt-6", !hasImage && "mt-auto")}>
             <span>
-              <span className="block font-display text-2xl font-bold">{skill.status === "coming_soon" ? "Coming soon" : formatPrice(skill.price_cents)}</span>
+              {skill.status === "coming_soon" ? <span className="block font-display text-2xl font-bold">Coming soon</span> : <FolderPrice skill={skill} />}
               <RatingBadge avg={skill.rating_avg ?? 0} count={skill.rating_count ?? 0} />
             </span>
             {skill.status === "coming_soon" && !hasVideo && <span className="text-[0.95rem] font-semibold underline underline-offset-4">Add to wishlist</span>}
