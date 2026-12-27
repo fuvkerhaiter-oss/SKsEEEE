@@ -11,7 +11,7 @@ import { site } from "~/lib/site";
 
 export const meta: Route.MetaFunction = () => [
   { title: `Get access · ${site.name}` },
-  { name: "description", content: `Subscribe on YouTube to open the ${site.name} catalog.` },
+  { name: "description", content: `Subscribe on YouTube to get the subscriber price and the free skills on ${site.name}.` },
 ];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -112,7 +112,7 @@ export default function Subscribe({ loaderData, actionData }: Route.ComponentPro
             </>
           ) : (
             <>
-              <h1 className="text-[clamp(2.4rem,5vw,4rem)] font-extrabold leading-[0.98] tracking-[-0.035em]">Subscribe first. Then the folders open.</h1>
+              <h1 className="text-[clamp(2.4rem,5vw,4rem)] font-extrabold leading-[0.98] tracking-[-0.035em]">Subscribe and the prices drop.</h1>
               <AccessPitch gate={gate} />
             </>
           )}

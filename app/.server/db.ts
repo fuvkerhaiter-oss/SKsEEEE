@@ -15,10 +15,8 @@ export interface Skill {
   category: string;
   tags: string[];
   price_cents: number;
-  /** What approved subscribers pay while the entry is on. Null = price_cents. */
+  /** What approved subscribers pay while the entry is on. Null = price_cents, like everyone else. */
   subscriber_price_cents: number | null;
-  /** Set by storePrice when price_cents holds a lower subscriber price, so both can be shown. */
-  normal_price_cents?: number | null;
   accent: string;
   glyph: string;
   cover_key: string | null;
@@ -142,15 +140,12 @@ async function attachVersion(row: Record<string, unknown>): Promise<Skill> {
 
 /* ───────────────────────────── Storefront ───────────────────────────── */
 
-/**
- * While the entry is on, only approved subscribers can buy, so their price is the store's
- * price everywhere: cards, skill pages, search results and Stripe. The normal price is
- * kept beside it for display.
- */
+/** Store pages only see a subscriber price that applies: the entry is on and it's really lower. */
 const storePrice = (s: Skill): Skill =>
-  gateOn() && s.subscriber_price_cents != null && s.subscriber_price_cents < s.price_cents
-    ? { ...s, price_cents: s.subscriber_price_cents, normal_price_cents: s.price_cents }
-    : s;
+  gateOn() && s.subscriber_price_cents != null && s.subscriber_price_cents < s.price_cents ? s : { ...s, subscriber_price_cents: null };
+
+/** What this buyer is charged. `subscriber` must come from accessFor, never from the browser. */
+export const priceFor = (s: Skill, subscriber: boolean) => (subscriber ? (storePrice(s).subscriber_price_cents ?? s.price_cents) : s.price_cents);
 
 /** The skill-list database functions return a fixed set of columns, so these are read separately. */
 async function subscriberPrices() {

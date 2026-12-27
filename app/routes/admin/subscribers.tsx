@@ -48,10 +48,10 @@ export default function AdminSubscribers({ loaderData }: Route.ComponentProps) {
   const { list, status, waiting, channel, emailReady, ready } = loaderData;
   return (
     <>
-      <PageHeader title="Subscribers" subtitle="Nobody can download or buy until you approve them here." />
+      <PageHeader title="Subscribers" subtitle="People you approve pay your subscriber price and can download free skills. Everyone else pays the normal price." />
 
       {!channel && (
-        <Notice>The entry is off, so the store is open to everyone. Set YOUTUBE_CHANNEL in wrangler.jsonc to turn it on.</Notice>
+        <Notice>The entry is off, so everyone pays the normal price and can download free skills. Set YOUTUBE_CHANNEL in wrangler.jsonc to turn it on.</Notice>
       )}
       {!ready && (
         <Notice>

@@ -54,13 +54,13 @@ export function EntryGate({ gate, onBrowse }: { gate: Gate; onBrowse: () => void
             <span className="font-display text-xl font-bold tracking-[-0.03em]">{site.name}</span>
           </span>
           <button type="button" onClick={browse} className="min-h-11 rounded-md text-[0.95rem] font-medium text-graphite underline-offset-4 hover:text-ink hover:underline">
-            Look around first
+            Go to the store
           </button>
         </div>
         <div className="grid flex-1 content-center items-center gap-10 pb-14 pt-6 lg:grid-cols-[1fr_1.05fr] lg:gap-16">
           <div>
             <h2 id="entry-title" className="text-[clamp(2.6rem,6vw,5rem)] font-extrabold leading-[0.98] tracking-[-0.035em]">
-              Subscribe first. Then the folders open.
+              Subscribe and the prices drop.
             </h2>
             <AccessPitch gate={gate} />
           </div>
@@ -75,12 +75,12 @@ export function AccessPitch({ gate }: { gate: Gate }) {
   return (
     <>
       <p className="mt-6 max-w-[34rem] text-[1.12rem] leading-relaxed text-graphite">
-        {site.name} is open to subscribers of{" "}
+        Subscribers of{" "}
         <a href={gate.channel.url} target="_blank" rel="noopener" className="font-semibold text-ink underline underline-offset-4">{gate.channel.name}</a>{" "}
-        on YouTube. Once your subscription is approved, you can download the free skills and buy the rest at the subscriber price.
+        on YouTube pay the lower subscriber price and can download the free skills. Send a screenshot once and we'll open it for you.
       </p>
       <p className="mt-4 max-w-[34rem] text-[0.97rem] leading-relaxed text-graphite">
-        A person checks every request, so access isn't instant. We'll email you as soon as yours is open.
+        A person checks every request, so it isn't instant. Don't want to wait? Anyone can buy at the normal price.
       </p>
     </>
   );
@@ -265,25 +265,48 @@ export function AccessLink() {
   );
 }
 
-/** Replaces the download and buy buttons until the visitor is approved. */
-export function LockedPanel({ gate, free }: { gate: Gate; free: boolean }) {
+/** Under the Buy button for everyone who isn't an approved subscriber yet. */
+export function SubscriberOffer({ gate, price }: { gate: Gate; price: string }) {
+  return (
+    <div className="mt-5 border-t border-rule pt-5">
+      {gate.status === "pending" ? (
+        <p className="flex items-start gap-2 text-[0.95rem] leading-snug">
+          <Hourglass className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>We're checking your request. If it's approved you'll pay {price}, so you may want to wait for our email.</span>
+        </p>
+      ) : (
+        <>
+          <Link to="/subscribe" viewTransition className="btn btn-line btn-lg w-full">Subscribe and pay {price}</Link>
+          <p className="mt-3 text-[0.95rem] leading-snug text-graphite">
+            {gate.status === "rejected"
+              ? "We couldn't approve your last screenshot. Send a new one to get this price."
+              : `For subscribers of ${gate.channel.name} on YouTube, once we've checked a screenshot.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Replaces the download button of a free skill until the visitor is approved. */
+export function LockedPanel({ gate }: { gate: Gate }) {
   if (gate.status === "pending")
     return (
       <div className="mt-6 rounded-lg bg-desk p-4">
         <p className="flex items-center gap-2 font-semibold"><Hourglass className="size-4" aria-hidden="true" /> Your request is being checked</p>
-        <p className="mt-1 text-[0.95rem] leading-snug text-graphite">This {free ? "download" : "skill"} opens as soon as you're approved. We'll email you.</p>
+        <p className="mt-1 text-[0.95rem] leading-snug text-graphite">This download opens as soon as you're approved. We'll email you.</p>
       </div>
     );
   return (
     <div className="mt-6">
       <Link to="/subscribe" viewTransition className="btn btn-ink btn-lg w-full">
         {gate.status === "rejected" ? <RefreshCw className="size-5" aria-hidden="true" /> : <Lock className="size-5" aria-hidden="true" />}
-        {gate.status === "rejected" ? "Send a new screenshot" : `Subscribe to ${free ? "download" : "buy"}`}
+        {gate.status === "rejected" ? "Send a new screenshot" : "Subscribe to download"}
       </Link>
       <p className="mt-3 text-[0.95rem] leading-snug text-graphite">
         {gate.status === "rejected"
           ? "We couldn't approve your last request."
-          : `Open to approved subscribers of ${gate.channel.name} on YouTube.`}
+          : `Free skills are for approved subscribers of ${gate.channel.name} on YouTube.`}
       </p>
     </div>
   );

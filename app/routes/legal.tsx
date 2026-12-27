@@ -61,11 +61,12 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
             </p>
             {gate && (
               <>
-                <h2>Who can download and buy</h2>
+                <h2>Normal price and subscriber price</h2>
                 <p>
-                  Downloading and buying are open to people who subscribe to {gate.channel.name} on YouTube and whose request we have approved.
-                  Subscribing is free. We check each screenshot by hand and may decline a request, or close access that was opened with a false or
-                  borrowed screenshot. Closing access never affects skills you have already bought. YouTube is not involved in this store.
+                  Anyone can buy a paid skill at the normal price. People who subscribe to {gate.channel.name} on YouTube, and whose request we have
+                  approved, pay the subscriber price where a skill has one and can download the free skills. Subscribing is free. We check each
+                  screenshot by hand and may decline a request, or close access that was opened with a false or borrowed screenshot. Closing access
+                  never affects skills you have already bought. The price can't be changed after a purchase. YouTube is not involved in this store.
                 </p>
               </>
             )}
@@ -133,7 +134,7 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
               {gate && (
                 <li>
                   <strong>Access requests:</strong> your email, your YouTube name, the screenshot you send, the country your connection comes from and
-                  our decision. Used to check that you subscribe to our channel, open your access and email you the result. The screenshot is
+                  our decision. Used to check that you subscribe to our channel, give you the subscriber price and email you the result. The screenshot is
                   deleted 30 days after we decide; the rest is kept until you ask us to delete it. Crop out anything you don't want us to see.
                 </li>
               )}

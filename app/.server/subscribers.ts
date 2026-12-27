@@ -5,7 +5,8 @@ import { maybe, must, supabase } from "./supabase";
 import { hmacSha256, newId, now, randomToken, timingSafeEqual } from "./util";
 
 /**
- * Subscribe-first entry.
+ * Subscriber access. Anyone can buy at the normal price; approved subscribers pay the
+ * subscriber price and can download the free skills.
  *  1. A visitor subscribes on YouTube and sends a screenshot from /subscribe.
  *  2. The owner approves or declines it in the studio (/admin/subscribers).
  *  3. The browser that sent the request holds a signed cookie, so it opens the moment the
@@ -78,7 +79,7 @@ export async function currentRequest(request: Request) {
   return row ? toRequest(row) : null;
 }
 
-/** May this browser download free skills and buy? `email` is the approved address, when there is one. */
+/** Does this browser get the subscriber price and the free skills? `email` is the approved address, when there is one. */
 export async function accessFor(request: Request): Promise<{ open: boolean; email?: string }> {
   if (!gateOn()) return { open: true };
   const r = await currentRequest(request);

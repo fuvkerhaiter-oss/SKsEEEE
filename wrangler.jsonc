@@ -32,9 +32,9 @@
 		"MAX_DOWNLOADS_PER_VERSION": "5",
 		// You get an email when one purchase has been downloaded from this many different IP addresses.
 		"SHARE_ALERT_IPS": "4",
-		// Your YouTube channel (URL, @handle or UC... id). While this is set, visitors must subscribe, send a
-		// screenshot and be approved by you (studio: Subscribers) before they can download or buy.
-		// Empty = the entry is off and the store is open to everyone. Also used to pick videos in the studio.
+		// Your YouTube channel (URL, @handle or UC... id). While this is set, people who subscribe, send a screenshot
+		// and are approved by you (studio: Subscribers) pay the subscriber price and can download free skills.
+		// Everyone else pays the normal price. Empty = one price for all. Also used to pick videos in the studio.
 		"YOUTUBE_CHANNEL": "https://www.youtube.com/@Odecys",
 		// ── Ads (all optional; ads stay off until ADSENSE_CLIENT or CARBON_SERVE is set) ──
 		// Google AdSense publisher id, e.g. "ca-pub-1234567890123456". Also serves /ads.txt.

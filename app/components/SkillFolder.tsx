@@ -13,7 +13,7 @@ export type FolderSkill = {
   tagline: string;
   category: string;
   price_cents: number;
-  normal_price_cents?: number | null;
+  subscriber_price_cents?: number | null;
   accent: string;
   cover_key: string | null;
   cover_position?: string;

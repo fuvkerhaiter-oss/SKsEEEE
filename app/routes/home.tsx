@@ -208,10 +208,10 @@ function How() {
   const gate = useGate();
   const steps = [
     ...(gate
-      ? [["Get access", `Subscribe to ${gate.channel.name} on YouTube and send a screenshot. We check it and email you when you're in.`]]
+      ? [["Subscribe and pay less", `Subscribe to ${gate.channel.name} on YouTube and send a screenshot. Once we've approved it, you pay the subscriber price. Or skip this and buy at the normal price.`]]
       : []),
     ["Pick a skill", "Read what it does and check the files it contains."],
-    ["Pay or download", "Free skills download straight away. Paid ones go through Stripe checkout; no account needed."],
+    ["Pay or download", gate ? "Paid skills go through Stripe checkout; no account needed. Free ones open for approved subscribers." : "Free skills download straight away. Paid ones go through Stripe checkout; no account needed."],
     ["Add it to Claude", "In Claude.ai, open Settings, then Capabilities, and upload the zip under Skills. For Claude Code, unzip it into ~/.claude/skills/."],
   ];
   return (
@@ -239,7 +239,7 @@ function Questions() {
   const items = [
     ...(gate
       ? [
-          ["Why do I have to subscribe first?", `${site.name} is made for the people who follow ${gate.channel.name} on YouTube. Subscribing is free. Send a screenshot once, and after we approve it you can download and buy for as long as you like.`],
+          ["Do I have to subscribe?", `No. Anyone can buy a paid skill at the normal price. Subscribers of ${gate.channel.name} on YouTube pay the lower subscriber price and can download the free skills. Subscribing is free, and you send a screenshot only once.`],
           ["How long does approval take?", "A person looks at every screenshot, so it isn't instant. You'll get an email either way."],
         ]
       : []),

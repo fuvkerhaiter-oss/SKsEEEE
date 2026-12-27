@@ -14,7 +14,7 @@ import { clientIp } from "~/.server/util";
 import { trackEvent } from "~/.server/analytics";
 import { waitUntil } from "cloudflare:workers";
 import { RatingSummary, ReviewForm, ReviewList, Stars } from "~/components/Reviews";
-import { LockedPanel, useGate } from "~/components/Access";
+import { LockedPanel, SubscriberOffer, useGate } from "~/components/Access";
 import { AdSlot, CarbonAd } from "~/components/Ads";
 import { FileTree } from "~/components/FileTree";
 import { PanelPrice, priceText } from "~/components/Price";
@@ -95,8 +95,11 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (skill.price_cents === 0) return redirect(`/api/download/free/${skill.slug}`);
+  // Anyone may buy. Only the server decides who gets the subscriber price.
   const access = await accessFor(request);
-  if (!access.open) return redirect("/subscribe");
+  const price = db.priceFor(skill, access.open);
+  if (Number(form.get("shown")) !== price)
+    return { error: `Your price for this skill is now ${formatPrice(price)}. Check it, then press Buy again.` };
   if (!stripeEnabled()) return { error: "Payments aren't set up yet, so this skill can't be bought right now." };
   if (form.get("consent") !== "on") return { error: "Tick the box to confirm you want the download right away." };
   if (!(await allow(`checkout:${ip}`, 20, 3_600_000))) return { error: "Too many checkout attempts. Try again in an hour." };
@@ -104,8 +107,8 @@ export async function action({ params, request }: Route.ActionArgs) {
   const email = access.email ?? String(form.get("email") ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "That email address doesn't look right. Check it, or leave it empty." };
   try {
-    const checkoutUrl = await createCheckoutSession(skill, new URL(request.url).origin, email || undefined);
-    waitUntil(trackEvent(request, "checkout", { label: skill.title, ref: skill.slug, value: skill.price_cents }));
+    const checkoutUrl = await createCheckoutSession({ ...skill, price_cents: price }, new URL(request.url).origin, email || undefined);
+    waitUntil(trackEvent(request, "checkout", { label: skill.title, ref: skill.slug, value: price }));
     return redirect(checkoutUrl);
   } catch (e) {
     console.error(e);
@@ -162,7 +165,10 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
   const free = skill.price_cents === 0;
   const comingSoon = skill.status === "coming_soon";
   const gate = useGate();
-  const locked = gate !== null && gate.status !== "approved";
+  const subscriber = gate?.status === "approved";
+  // Free skills are the subscribers' extra; paid ones are open to everyone at the normal price.
+  const locked = gate !== null && !subscriber && free;
+  const price = subscriber ? (skill.subscriber_price_cents ?? skill.price_cents) : skill.price_cents;
   const available = Boolean(skill.current_version_id && skill.version);
   const previewVideo = parseYouTubeUrl(skill.preview_video_url);
   const nav = useNavigation();
@@ -341,14 +347,15 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
             ) : !available ? (
               <p className="mt-6 rounded-lg bg-desk px-3.5 py-3 text-[0.95rem]">The file for this skill isn't uploaded yet.</p>
             ) : locked ? (
-              <LockedPanel gate={gate} free={free} />
+              <LockedPanel gate={gate} />
             ) : free ? (
               <a href={`/api/download/free/${skill.slug}`} className="btn btn-ink btn-lg mt-6 w-full">
                 <Download className="size-5" aria-hidden="true" /> Download free
               </a>
             ) : (
               <Form method="post" reloadDocument className="mt-6">
-                {gate ? (
+                <input type="hidden" name="shown" value={price} />
+                {subscriber ? (
                   <p className="text-[0.95rem] leading-snug text-graphite">Your receipt and download link go to the email we approved.</p>
                 ) : (
                   <>
@@ -367,11 +374,12 @@ export default function SkillPage({ loaderData, actionData }: Route.ComponentPro
                 {error && <p role="alert" className="mt-3 text-[0.95rem] font-medium text-danger">{error}</p>}
                 <button className="btn btn-ink btn-lg mt-4 w-full" disabled={busy || !checkoutReady}>
                   {busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : <Lock className="size-5" aria-hidden="true" />}
-                  {checkoutReady ? `Buy for ${formatPrice(skill.price_cents)}` : "Payments not set up"}
+                  {checkoutReady ? `Buy for ${formatPrice(price)}` : "Payments not set up"}
                 </button>
                 <p className="mt-3 text-center text-sm text-graphite">
                   Secure checkout by Stripe. See the <Link to="/terms" className="underline underline-offset-2">terms</Link>.
                 </p>
+                {gate && !subscriber && skill.subscriber_price_cents !== null && <SubscriberOffer gate={gate} price={formatPrice(skill.subscriber_price_cents)} />}
               </Form>
             )}
 

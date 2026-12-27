@@ -170,11 +170,11 @@ design-system/       visual design rules
 wrangler.jsonc       Cloudflare bindings and settings
 ```
 
-## Subscribe-first entry
+## Subscriber price
 
-While `YOUTUBE_CHANNEL` is set in `wrangler.jsonc`, visitors must subscribe, send a screenshot on `/subscribe` and be approved by you in
-**Studio → Subscribers** before they can download or buy. Empty it to open the store to everyone. Earlier purchases are never locked.
-Set a **Subscriber price** per skill in the editor; empty means the normal price.
+Anyone can buy at the normal price. While `YOUTUBE_CHANNEL` is set in `wrangler.jsonc`, people who subscribe, send a screenshot on
+`/subscribe` and are approved by you in **Studio → Subscribers** pay the subscriber price and can download the free skills. Empty it for one
+price and open free downloads. Set a **Subscriber price** per skill in the editor; empty means everyone pays the normal price.
 
 ## Coming soon and wishlist
 
