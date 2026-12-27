@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Outlet, useLocation, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/site-layout";
 import { turnstileSiteKey } from "~/.server/guard";
-import { channel, currentRequest, isBrowsing } from "~/.server/subscribers";
-import { EntryGate, type Gate } from "~/components/Access";
+import { channel, currentRequest, isBrowsing, newApproval } from "~/.server/subscribers";
+import { ApprovedNotice, EntryGate, type Gate } from "~/components/Access";
 import { AdsPaused } from "~/components/Ads";
 import { Analytics } from "~/components/Analytics";
 import { NavProgress } from "~/components/NavProgress";
@@ -14,7 +14,14 @@ export async function loader({ request }: Route.LoaderArgs): Promise<{ gate: Gat
   if (!ch) return { gate: null };
   const r = await currentRequest(request);
   return {
-    gate: { channel: ch, status: r?.status ?? "none", note: r?.note ?? "", browsing: isBrowsing(request), turnstileKey: turnstileSiteKey() },
+    gate: {
+      channel: ch,
+      status: r?.status ?? "none",
+      note: r?.note ?? "",
+      browsing: isBrowsing(request),
+      newApproval: newApproval(request, r),
+      turnstileKey: turnstileSiteKey(),
+    },
   };
 }
 
@@ -40,6 +47,7 @@ export default function SiteLayout({ loaderData }: Route.ComponentProps) {
       <AdsPaused value={Boolean(entry)}>
         <div inert={entry ? true : undefined}>
           <SiteHeader />
+          {gate && <ApprovedNotice gate={gate} />}
           <div id="content">
             <Outlet />
           </div>

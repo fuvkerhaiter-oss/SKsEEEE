@@ -184,7 +184,8 @@ export default function Legal({ loaderData }: Route.ComponentProps) {
             <p>
               {ads.adsense ? "Apart from advertising, the store sets no tracking cookies," : "The store sets no tracking or advertising cookies,"} and visitor statistics work without cookies. Your download page sets one
               cookie to remember a browser you've confirmed with an email code.{" "}
-              {gate && "Two more cookies remember that you chose to look around first (7 days) and which access request is yours (400 days). "}
+              {gate &&
+                "Three more cookies remember that you went straight to the store (7 days), which access request is yours, and that you've seen our approval message (both 400 days). "}
               Stripe sets cookies on its own checkout page to prevent fraud.
               The creator studio uses one sign-in cookie.
             </p>

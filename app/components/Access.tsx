@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useFetcher, useRouteLoaderData } from "react-router";
-import { ArrowUpRight, Check, Hourglass, ImageUp, Loader2, Lock, LockOpen, RefreshCw } from "lucide-react";
+import { Link, useFetcher, useLocation, useRouteLoaderData } from "react-router";
+import { ArrowUpRight, BadgeCheck, Check, Hourglass, ImageUp, Loader2, Lock, LockOpen, RefreshCw, X } from "lucide-react";
 import { folderStyle } from "~/lib/accents";
 import { cn } from "~/lib/format";
 import { prepareImage } from "~/lib/image";
@@ -14,6 +14,8 @@ export type Gate = {
   status: "none" | "pending" | "approved" | "rejected";
   note: string;
   browsing: boolean;
+  /** Time of an approval this browser hasn't been told about yet. */
+  newApproval: number | null;
   turnstileKey: string | null;
 };
 
@@ -253,10 +255,43 @@ export function FieldError({ id, children }: { id?: string; children?: React.Rea
 
 /* ───────────── Header link & skill page panel ───────────── */
 
-/** "Get access" in the header until the visitor is approved. */
+/**
+ * Shown once, on the first page an approved person opens. The Get access page says the same
+ * thing in full, so there it only counts as seen.
+ */
+export function ApprovedNotice({ gate }: { gate: Gate }) {
+  const { pathname } = useLocation();
+  const [closed, setClosed] = useState<number | null>(null);
+  const approval = gate.newApproval;
+  useEffect(() => {
+    if (approval) document.cookie = `tk_welcome=${approval}; path=/; max-age=${400 * 86_400}; samesite=lax`;
+  }, [approval]);
+  if (!approval || closed === approval || pathname === "/subscribe") return null;
+  return (
+    <div role="status" className="border-b border-[#b9d9c5] bg-[#e3f1e8]">
+      <div className="wrap flex items-center gap-3 py-2">
+        <BadgeCheck className="size-5 shrink-0 text-ok" aria-hidden="true" />
+        <p className="min-w-0 flex-1 py-1 leading-snug">
+          <strong className="font-semibold">You're approved.</strong> Subscriber prices are on, and the free skills are open to download.
+        </p>
+        <button type="button" onClick={() => setClosed(approval)} aria-label="Close this message" className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-ok/10">
+          <X className="size-5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Header: "Get access" until the visitor is approved, then a "Subscriber" label. */
 export function AccessLink() {
   const gate = useGate();
-  if (!gate || gate.status === "approved") return null;
+  if (!gate) return null;
+  if (gate.status === "approved")
+    return (
+      <Link to="/subscribe" viewTransition className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[0.95rem] font-semibold text-ok underline-offset-4 hover:underline">
+        <BadgeCheck className="size-5" aria-hidden="true" /> Subscriber
+      </Link>
+    );
   return (
     <Link to="/subscribe" viewTransition className={cn("btn btn-sm", gate.status === "pending" ? "btn-line" : "btn-ink")}>
       {gate.status === "pending" ? <Hourglass className="size-4" aria-hidden="true" /> : <LockOpen className="size-4" aria-hidden="true" />}

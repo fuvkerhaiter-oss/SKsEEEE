@@ -54,8 +54,10 @@ export const gateOn = () => channel() !== null;
 /* ───────────── The visitor's cookie ───────────── */
 
 const COOKIE = "tk_access";
-/** Set by the "Look around first" button (see components/Access.tsx). */
+/** Set by the "Go to the store" button (see components/Access.tsx). */
 const BROWSE_COOKIE = "tk_browse";
+/** Holds the approval (its time) this browser has already been told about. */
+const WELCOME_COOKIE = "tk_welcome";
 const COOKIE_DAYS = 400; // the longest browsers allow
 
 function secret() {
@@ -70,6 +72,13 @@ export async function accessCookie(id: string) {
 }
 
 export const isBrowsing = (request: Request) => new RegExp(`(?:^|;\\s*)${BROWSE_COOKIE}=1`).test(request.headers.get("cookie") ?? "");
+
+/** The approval to announce, or null when there is none or this browser has seen it. */
+export function newApproval(request: Request, r: SubscriberRequest | null) {
+  if (r?.status !== "approved" || !r.decided_at) return null;
+  const seen = (request.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${WELCOME_COOKIE}=(\\d+)`))?.[1];
+  return seen === String(r.decided_at) ? null : r.decided_at;
+}
 
 /** The request this browser sent, or null. */
 export async function currentRequest(request: Request) {

@@ -17,5 +17,6 @@
 - None recorded
 
 ## Next steps
+- Approved people see a one-time "You're approved" message and a "Subscriber" label (`ApprovedNotice`, `AccessLink` in `app/components/Access.tsx`)
 - Both prices are shown side by side ("for subscribers only") when a skill has a lower subscriber price: `app/components/Price.tsx`
 - Change the sender name in the `EMAIL_FROM` secret if it still says Skillvault
